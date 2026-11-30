@@ -34,7 +34,7 @@ website:
   # because a project-level `website.image` loses to Quarto's own harvest of the
   # first image on a page.
   open-graph:
-    image: &social-image /assets/social/og-image.png
+    image: &social-image assets/social/og-image.png
     image-alt: &social-alt "Social card for quarto-extension-test: the name over the line 'Test an extension in three layers: schema, rendered and generated documents.', with the type project under a thin line."
   twitter-card:
     image: *social-image
