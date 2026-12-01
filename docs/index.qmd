@@ -6,7 +6,62 @@ authors:
   - name: "Mickaël Canouil"
     orcid: "0000-0002-3396-4549"
     url: "https://mickael.canouil.fr"
+page-layout: full
+title-block-style: none
+toc: false
+anchor-sections: false
 ---
+
+::: {.atelier-landing}
+
+::: {.atelier-hero .centred}
+
+::: {.atelier-hero-text}
+
+[Quarto extension]{.atelier-eyebrow}
+
+# Extension Test
+
+[Test a Quarto extension against the Quarto CLI, not just its exit code.]{.atelier-lead}
+
+::: {.atelier-actions}
+
+[Get started](#quick-start){.btn .btn-primary .btn-lg}
+[See the examples](examples.qmd){.btn .btn-outline-primary .btn-lg}
+
+:::
+
+::: {.panel-tabset}
+
+## Terminal
+
+Install it inside a `tests` directory, so it never mixes with the extension under test:
+
+```{.bash filename="Terminal"}
+mkdir -p tests
+(cd tests && quarto add {{< var extension.reference >}})
+```
+
+## Quarto Wizard
+
+Create a `tests` directory, so it never mixes with the extension under test, and open it in your editor.
+Then install it with [Quarto Wizard](https://m.canouil.dev/quarto-wizard):
+
+::: {.btn-group role="group" aria-label="Quarto Wizard installer options"}
+
+[Visual Studio Code](vscode://mcanouil.quarto-wizard/install?repo={{< var extension.wizard-reference >}}){.btn .btn-outline-primary title="Install {{< var extension.reference >}} in Visual Studio Code using the Quarto Wizard extension."}
+[Positron](positron://mcanouil.quarto-wizard/install?repo={{< var extension.wizard-reference >}}){.btn .btn-outline-primary title="Install {{< var extension.reference >}} in Positron using the Quarto Wizard extension."}
+[VSCodium](vscodium://mcanouil.quarto-wizard/install?repo={{< var extension.wizard-reference >}}){.btn .btn-outline-primary title="Install {{< var extension.reference >}} in VSCodium using the Quarto Wizard extension."}
+
+:::
+
+:::
+
+:::
+
+:::
+
+:::
 
 You maintain a Quarto extension, and a new Quarto release may break it without anyone noticing.
 Rendering a document is not a test on its own.
@@ -25,13 +80,6 @@ Smoke
 : Documents generated from what `_schema.yml` declares render cleanly too, so an extension with a schema gets coverage without a single hand-written test.
 
 ## Installation
-
-Install it inside a `tests` directory, so it never mixes with the extension under test:
-
-```bash
-mkdir -p tests
-(cd tests && quarto add {{< var extension.reference >}})
-```
 
 Make `tests` a Quarto project, which is what lets a render resolve the extension under test:
 
