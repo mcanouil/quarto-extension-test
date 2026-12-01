@@ -1,6 +1,6 @@
 {
   "name": "Extension Test",
-  "description": "A Quarto extension.",
+  "description": "Test a Quarto extension against the Quarto CLI: its schema, its test documents, and documents generated from its schema.",
   "lang": "en-GB",
   "icons": [
     {
@@ -14,8 +14,8 @@
       "type": "image/png"
     }
   ],
-  "theme_color": "#191C1F",
-  "background_color": "#191C1F",
+  "theme_color": "#101216",
+  "background_color": "#101216",
   "display": "standalone",
   "start_url": "/quarto-extension-test/"
 }

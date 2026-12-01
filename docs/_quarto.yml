@@ -19,10 +19,6 @@ project:
 website:
   title: "Extension Test"
   description: "Test a Quarto extension against the Quarto CLI: its schema, its test documents, and documents generated from its schema."
-  # No trailing slash: Quarto builds the social image URL by concatenating this
-  # with a leading-slash image path, without normalising.
-  # quarto-dev/quarto-cli#15053 normalises this join. Drop this note once the
-  # minimum Quarto version is the first release after 1.11.6.
   site-url: &site-url https://m.canouil.dev/quarto-extension-test
   repo-url: https://github.com/mcanouil/quarto-extension-test
   # The Quarto project root is `docs/`, so without this every edit and issue
@@ -38,7 +34,7 @@ website:
   # because a project-level `website.image` loses to Quarto's own harvest of the
   # first image on a page.
   open-graph:
-    image: &social-image /assets/social/og-image.png
+    image: &social-image assets/social/og-image.png
     image-alt: &social-alt "Social card for quarto-extension-test: the name over the line 'Test an extension in three layers: schema, rendered and generated documents.', with the type project under a thin line."
   twitter-card:
     image: *social-image
@@ -87,10 +83,6 @@ website:
     right: |
       Licence: [MIT](https://github.com/mcanouil/quarto-extension-test?tab=MIT-1-ov-file#readme).
 
-filters:
-  - code-window
-  - gitlink
-
 extensions:
   # Quarto keeps the `website` block out of the metadata it hands to Lua
   # filters, so the social-metadata filter cannot read `website.site-url` to
@@ -134,25 +126,31 @@ extensions:
     # filename derived from the language would only add noise.
     auto-filename: false
 
-brand: _extensions/mcanouil/pastel/brand.yml
+# Sets `extensions.atelier.version`, the version atelier shows beside the site
+# title. _scripts/pre-render.sh writes the file from the extension manifest or
+# from CITATION.cff, and _scripts/post-render.sh removes it. Quarto re-reads the
+# configuration after pre-render, and a missing file is skipped, so a render
+# with no version source still works.
+metadata-files:
+  - _atelier-version.yml
+  # Icons and the manifest, which only an extension site has.
+  - _icons.yml
+
+# The preset and any colours live in _brand.yml, which the scaffold writes
+# beside this file.
+brand: _brand.yml
 
 format:
   # Configure the extension format by name. Declaring `html` would replace
   # `atelier-html` rather than configure it, silently dropping the theme, the
   # bundled scripts, and the social-metadata filter.
   atelier-html:
-    # The pastel extension supplies both the brand above and the stylesheet
-    # here, which is why it is wired in twice. It is the shared identity of the
-    # Quarto extension documentation sites, so every one of them looks like the
-    # same family; a project that is not a Quarto extension does not use it.
-    #
     # assets/theme.scss stays last, so a repository can still override an accent.
+    # The terminal preset is dark in both bundles, so both lists are needed.
     theme:
       light:
         - brand
-        - _extensions/mcanouil/pastel/pastel.scss
         - assets/theme.scss
       dark:
         - brand
-        - _extensions/mcanouil/pastel/pastel.scss
         - assets/theme.scss
