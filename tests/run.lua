@@ -2490,6 +2490,114 @@ do
   check(not util.exists(stale), 'a run removes the console output an earlier run kept for the same case', stale)
 end
 
+io.stdout:write('# unit\n')
+
+do
+  local unit = require('unit')
+  local records, planned = unit.parse(table.concat({
+    'TAP version 13', '1..3', 'ok 1 - first', 'not ok 2 - second', '# file.lua:4: boom', '# second line',
+    'ok 3 - third\r',
+  }, '\n'))
+  equal(planned, 3, 'the plan line of a unit file gives the planned count')
+  check(#records == 3 and records[2].ok == false and table.concat(records[2].comments, '|') == 'file.lua:4: boom|second line'
+    and records[3].ok == true and records[3].description == 'third',
+    'each TAP line keeps the comment lines after it, and a CRLF line still reads as a result')
+
+  local cases = unit.grade('mod', 1, 'TAP version 13\n1..2\nok 1 - mod-a\nnot ok 2 - mod-b\n# boom\n', '', 'log')
+  check(#cases == 2 and cases[1].id == 'unit/mod/mod-a' and cases[1].status == 'pass'
+    and cases[2].status == 'fail' and cases[2].failure.reason == 'unit-failed' and cases[2].failure.message == 'boom',
+    'a failing case carries its error as the failure message')
+  cases = unit.grade('mod', 1, '', 'lua: cannot open file\n', 'log')
+  check(#cases == 1 and cases[1].id == 'unit/mod/run' and cases[1].failure.reason == 'unit-no-output'
+    and cases[1].failure.message == 'lua: cannot open file',
+    'a file that prints no TAP line fails with the last line of standard error')
+  cases = unit.grade('mod', 3, '1..1\nok 1 - mod-a\n', '', 'log')
+  check(#cases == 2 and cases[2].id == 'unit/mod/exit' and cases[2].failure.reason == 'unit-exit',
+    'a non-zero exit with every case passing fails the file')
+
+  local results = run_fixture('unit', '--layer unit')
+  equal(outcome(results, 'unit/greet/greet-says-hello'), 'pass nil', 'a unit case that returns passes')
+  equal(outcome(results, 'unit/greet/greet-runs-from-root'), 'pass nil',
+    'a unit file runs from the repository root, with EXTENSION_TEST_ROOT set and its helper on package.path')
+  equal(outcome(results, 'unit/fail/fail-passes'), 'pass nil', 'a passing case beside a failing one still passes')
+  local raised = find_case(results, 'unit/fail/fail-raises')
+  check(raised and raised.status == 'fail' and raised.failure.reason == 'unit-failed'
+    and raised.failure.message:find('sum: expected 2, got 1', 1, true) ~= nil and util.exists(raised.failure.log),
+    'a unit case that raises fails with its error and keeps the log', raised and raised.failure.message)
+  equal(outcome(results, 'unit/isolated/isolated-no-leak'), 'pass nil',
+    'each unit file runs in a process of its own, so a global from another file is not visible')
+  local broken = find_case(results, 'unit/broken/load')
+  check(broken and broken.failure.reason == 'unit-load-failed' and broken.failure.message:find("'end' expected", 1, true) ~= nil,
+    'a unit file that does not load fails with the Lua error', broken and broken.failure.message)
+  equal(outcome(results, 'unit/early/plan'), 'fail unit-incomplete',
+    'a unit file whose process ends before every case reported fails')
+  equal(outcome(results, 'unit/early/early-a'), 'pass nil', 'the cases that ran before the early end are kept')
+  check(find_case(results, 'unit/notes') == nil, 'a file that does not end in `_test.lua` is not run')
+  check(results and results.status == 'fail' and results.layer_order[1] == 'unit', 'the unit layer fails the run')
+
+  equal(outcome(run_fixture('clean', '--layer unit'), 'unit/discover'), 'skip no-unit-tests',
+    'a tests directory with no `unit/*_test.lua` file skips the unit layer')
+  local _, usage = util.capture('quarto pandoc lua ' .. util.shell_quote(RUNNER) .. ' --layer units')
+  check(usage:find('unknown layer `units`', 1, true) ~= nil, '--layer refuses a name that is not a layer', usage)
+end
+
+io.stdout:write('# document options\n')
+
+do
+  local documents = require('documents')
+  local loaded = assert(schema.load_schema(FIXTURES .. '/document-options/_extensions/docopt/_schema.yml'))
+  local function found(text)
+    local list, err = documents.check_text(text, 'docopt', loaded)
+    return list and table.concat(list, ' | ') or ('nil ' .. tostring(err))
+  end
+  equal(found('---\nextensions:\n  docopt:\n    colour: red\n---\n'), '', 'a declared option passes')
+  equal(found('---\nextensions:\n  docopt:\n    color: red\n    box:\n      width: 1\n---\n'), '',
+    'an alias and a declared property pass')
+  equal(found('---\nextensions:\n  docopt:\n    extra:\n      other: 1\n---\n'), '',
+    'a property of an object without `additionalProperties: false` is free')
+  equal(found('---\nextensions:\n  docopt:\n    box:\n      depth: 1\n---\n'), 'extensions.docopt.box.depth',
+    'an undeclared property of an object with `additionalProperties: false` is reported')
+  equal(found('---\nextensions:\n  other:\n    anything: 1\n---\n'), '', 'the options of another extension are not checked')
+  equal(found('::: {.note tone="x" data-y="1" size="2"}\n:::\n'), '.note size',
+    'a class takes `_any` and `data-` attributes, and no attribute of another group')
+  equal(found('[x]{.panel size="2" width="3"}\n'), '.panel width', 'the attributes of a span are checked too')
+  equal(found('---\nextensions:\n  docopt:\n    nope: 1\n_quarto:\n  tests:\n    html:\n      shouldError: true\n---\n'),
+    'nil nil', 'a document that expects an error is not checked')
+
+  local results = run_fixture('document-options', '--layer conformance')
+  local bad = find_case(results, 'conformance/document-options/docopt/bad')
+  check(bad and bad.status == 'fail' and bad.failure.reason == 'undeclared-option'
+    and bad.failure.message == 'the schema does not declare `.note colour`, `.panel colour`, '
+      .. '`extensions.docopt.box.height`, `extensions.docopt.colur`',
+    'every undeclared option and attribute of a document is named', bad and bad.failure.message)
+  equal(outcome(results, 'conformance/document-options/docopt/sub/nested'), 'fail undeclared-option',
+    'a document in a subdirectory is checked')
+  check(find_case(results, 'document-options/docopt/good') == nil
+    and find_case(results, 'document-options/docopt/expects-error') == nil
+    and find_case(results, 'document-options/docopt/_skip') == nil,
+    'a clean document, a shouldError document and a document under `_` give no case')
+  equal(outcome(run_fixture('no-schema', '--layer conformance'), 'conformance/document-options/bare'),
+    'skip no-usable-schema', 'an extension with no schema skips the document check')
+  equal(outcome(run_fixture('clean', '--layer conformance'), 'conformance/document-options/clean'),
+    'skip no-documents', 'a tests directory with no document skips the document check')
+end
+
+io.stdout:write('# yaml strict\n')
+
+do
+  local results = run_fixture('yaml-strict', '--layer conformance')
+  equal(outcome(results, 'conformance/schema/strict'), 'pass nil',
+    'the schema reader of the framework accepts a duplicate key')
+  local strict = find_case(results, 'conformance/yaml-strict/strict/_schema.yml')
+  check(strict and strict.status == 'fail' and strict.failure.reason == 'yaml-strict'
+    and strict.failure.message:find('duplicate key "colour"', 1, true) ~= nil,
+    'a strict YAML reader refuses a duplicate key in `_schema.yml`', strict and strict.failure.message)
+  equal(outcome(results, 'conformance/yaml-strict/strict/_extension.yml'), 'pass nil',
+    'a leading blank line and a leading `---` line do not fail `_extension.yml`')
+  equal(outcome(run_fixture('clean', '--layer conformance'), 'conformance/yaml-strict/clean/_schema.yml'), 'pass nil',
+    'a clean `_schema.yml` passes the strict read')
+end
+
 io.stdout:write('# determinism\n')
 
 do

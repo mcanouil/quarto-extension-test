@@ -1,0 +1,16 @@
+---
+title: "Undeclared options"
+format: html
+extensions:
+  docopt:
+    colur: red
+    box:
+      width: 2cm
+      height: 1cm
+---
+
+::: {.note colour="red"}
+A note.
+:::
+
+A [panel]{.panel colour="red"} span.

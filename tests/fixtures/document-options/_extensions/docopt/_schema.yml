@@ -1,0 +1,29 @@
+$schema: https://m.canouil.dev/quarto-wizard/assets/schema/v2/extension-schema.json
+
+options:
+  colour:
+    type: string
+    aliases: [color]
+  box:
+    type: object
+    additionalProperties: false
+    properties:
+      width:
+        type: string
+  extra:
+    type: object
+    properties:
+      size:
+        type: string
+
+classes:
+  note:
+    description: "A note block."
+
+attributes:
+  _any:
+    tone:
+      type: string
+  panel:
+    size:
+      type: string

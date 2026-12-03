@@ -1,0 +1,7 @@
+---
+title: "A nested document"
+format: html
+extensions:
+  docopt:
+    missing: true
+---

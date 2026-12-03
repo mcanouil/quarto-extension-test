@@ -136,7 +136,7 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua [options]
 | --- | --- | --- |
 | `--root <dir>` | The parent of the tests directory | Repository root. |
 | `--tests <dir>` | Found from the runner's location | Tests directory. |
-| `--layer <name>` | All three | `conformance`, `render`, or `smoke`. Repeat it to run several. |
+| `--layer <name>` | All four | `conformance`, `unit`, `render`, or `smoke`. Repeat it to run several. |
 | `--severity <level>` | `strict` | `strict` or `lenient`. With `lenient`, a schema pattern that does not compile is reported as a warning rather than a failure. |
 | `--max-generated <n>` | `200` | The most documents the smoke layer generates for one extension. |
 | `--keep-generated` | Off | Leave the generated documents in `tests/generated/` to inspect them. |
@@ -163,8 +163,8 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua [options]
 
 ### Conformance
 
-The conformance layer reads each extension under `<root>/_extensions/`, and nothing else.
-Copies under `docs/` or `tests/` are left out, because they exercise an extension rather than ship one.
+The conformance layer reads each extension under `<root>/_extensions/`, and the options that the test documents set.
+Copies of an extension under `docs/` or `tests/` are left out, because they exercise an extension rather than ship one.
 
 It checks that:
 
@@ -172,11 +172,83 @@ It checks that:
 - `_schema.yml` loads and has descriptors that are consistent with themselves: known types, patterns that compile, and examples, `const` values, and defaults that satisfy their own descriptors.
 - Shortcode entries use only the keys the schema allows, and each attribute group is `_any`, a Pandoc element, or a class or ID token.
 - `_dependencies.yml`, when it exists, is valid, and each vendored file is present, carries its licence, and matches its SHA-256 checksum.
+- `_extension.yml` and `_schema.yml` load with the YAML reader of Pandoc, a strict YAML 1.2 reader.
+  The schema reader of the runner reads a subset of YAML, and accepts a duplicate key, a tab in the indentation, or a key indented less than its siblings.
+  The case is `conformance/yaml-strict/<extension>/<file>`, and it fails with `yaml-strict`.
+- The test documents set only the options that `_schema.yml` declares.
+  See "Document options".
 
 An extension with no `_schema.yml` or no `_dependencies.yml` gets a skip for that check, not a failure.
 So does a schema in the v1 vocabulary, with a message listing the keys to rename, because the runner validates v2 only.
 A `$schema` the runner does not recognise is a skip too.
 A schema with no `$schema` key is read as v2 and gets a warning asking you to declare it.
+
+### Document options
+
+The conformance layer reads each `.qmd` document under `tests/` with Pandoc, and compares its options with `_schema.yml`.
+This includes the documents of a project case.
+It leaves out a directory whose name starts with `_` or `.`, `node_modules/`, and `tests/generated/`.
+The check finds an option that the extension ignores, which a render alone does not find.
+
+The name of the extension is the name of its directory under `_extensions/`.
+For each document, the check reports these items:
+
+- A key under `extensions.<name>` that `options` does not declare.
+  An alias of an option and the other spelling of a hyphen or an underscore count as declared.
+- A key of an object option that its `properties` do not declare, when the option sets `additionalProperties: false`.
+- An attribute of a div or a span with a class that `classes` or `attributes` declares, when no group of `attributes` declares it.
+  The groups that apply are the group of the class, the group of the element (`div` or `span`), and `_any`.
+  An attribute that starts with `data-` is always accepted.
+
+A document that sets `shouldError` for a format is not checked, because it can use a wrong key on purpose.
+A document with an undeclared item fails as `conformance/document-options/<extension>/<document path without .qmd>`, with the reason `undeclared-option`.
+The message names each item, such as `extensions.greeting.colur` or `.note colour`.
+When no document fails, one case `conformance/document-options/<extension>` passes.
+The check is a skip with `no-usable-schema` when the extension has no v2 `_schema.yml`, and with `no-documents` when `tests/` holds no document.
+
+### Unit
+
+The unit layer runs the Lua unit tests in `tests/unit/`.
+Each file whose name ends in `_test.lua` returns a table of named cases.
+A case is a function, and it passes when it returns without an error.
+
+```lua
+-- tests/unit/greeting_test.lua
+local greeting = dofile('_extensions/greeting/greeting.lua')
+
+return {
+  ['greeting-says-hello'] = function()
+    assert(greeting.say('world') == 'Hello, world', 'wrong greeting')
+  end,
+}
+```
+
+The runner runs each file with `quarto pandoc lua`, in a process of its own.
+A test that changes a module or a global therefore does not change the next file.
+The process has these properties:
+
+- It starts in the repository root, so a path such as `_extensions/greeting/greeting.lua` opens.
+- `EXTENSION_TEST_ROOT` holds the absolute path of the repository root, and `EXTENSION_TEST_TESTS` the absolute path of the tests directory.
+- `tests/unit/` comes first on `package.path`, so `require('helpers')` loads `tests/unit/helpers.lua`.
+- The `pandoc` module is available, because `quarto pandoc lua` runs the file.
+
+The runner reads the TAP output of the process, and makes one case for each test: `unit/<file name without _test.lua>/<case name>`, such as `unit/greeting/greeting-says-hello`.
+The cases run in the order of their names.
+
+| Outcome | Case | Reason |
+| --- | --- | --- |
+| The case returns. | `unit/<file>/<case>` passes. | |
+| The case raises an error. | `unit/<file>/<case>` fails, with the error as the message. | `unit-failed` |
+| The file does not load, or does not return a table. | `unit/<file>/load` fails. | `unit-load-failed` |
+| The process ends before every case reports, for example through `os.exit`. | `unit/<file>/plan` fails. | `unit-incomplete` |
+| The process prints no TAP line. | `unit/<file>/run` fails, with the last line of standard error. | `unit-no-output` |
+| The process exits non-zero, and every case passed. | `unit/<file>/exit` fails. | `unit-exit` |
+
+: Results of a unit test file. {.striped .hover tbl-colwidths="[40,40,20]"}
+
+The output of each file lands in `tests/_results/logs/unit-<file>.log`.
+When `tests/unit/` holds no `*_test.lua` file, the layer is one skip, `unit/discover`, with the reason `no-unit-tests`.
+The unit layer has no time limit.
 
 ### Render
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- feat: Run the Lua unit tests in `tests/unit/*_test.lua` as a new `unit` layer, one process per file, with one case per test. Pick it with `--layer unit`.
+- feat: Check in the conformance layer that `_extension.yml` and `_schema.yml` load with a strict YAML reader, and that the test documents set only the options and class attributes that `_schema.yml` declares.
+
 ## 0.6.0 (2026-11-16)
 
 - fix: Read a bare `yes` or `no` in `_schema.yml` as a string, as Pandoc does. A boolean default written that way now fails conformance. (#56)
