@@ -87,6 +87,9 @@ local function add_names(names, group)
   end
 end
 
+--- Attribute groups that name an element or every element, not a class.
+local ELEMENT_GROUPS = { _any = true, div = true, span = true, code = true, codeblock = true, header = true }
+
 --- The classes the schema declares, each with the attribute names it accepts
 --- on a div and on a span.
 --- @param loaded table the loaded schema
@@ -111,11 +114,23 @@ local function declared_classes(loaded)
     declare(tostring(class))
   end
   for _, group in ipairs(schema.key_order(attributes)) do
-    local lowered = tostring(group):lower()
-    if group ~= '_any' and lowered ~= 'div' and lowered ~= 'span' and lowered ~= 'code'
-      and lowered ~= 'codeblock' and lowered ~= 'header' then
+    if not ELEMENT_GROUPS[tostring(group):lower()] then
       declare(tostring(group))
     end
+  end
+  return classes
+end
+
+local classes_by_schema = setmetatable({}, { __mode = 'k' })
+
+--- `declared_classes`, built once for each loaded schema.
+--- @param loaded table the loaded schema
+--- @return table<string, table<string, table<string, boolean>>>
+local function classes_of(loaded)
+  local classes = classes_by_schema[loaded]
+  if not classes then
+    classes = declared_classes(loaded)
+    classes_by_schema[loaded] = classes
   end
   return classes
 end
@@ -146,7 +161,7 @@ function M.check_text(text, name, loaded)
     end
   end
 
-  local classes = declared_classes(loaded)
+  local classes = classes_of(loaded)
   local function check_element(element, kind)
     for _, class in ipairs(element.classes) do
       local accepted = classes[class] and classes[class][kind]
