@@ -11,7 +11,7 @@
 --- - an attribute of a div or a span with a class that the schema declares
 ---   under `classes` or `attributes`, when no attribute group of that class,
 ---   of the element, or `_any` declares it. An attribute with a `data-` or `aria-`
----   prefix, and `style`, `lang`, `dir`, `width` and `height`, are free.
+---   prefix, and the attributes that Pandoc and Quarto read on any element, are free.
 ---
 --- `<name>` is the directory of the extension under `_extensions/`.
 --- A document that sets `shouldError` for a format is left out, because it
@@ -65,7 +65,7 @@ local function expects_error(meta)
     return false
   end
   for _, entry in pairs(block) do
-    if pandoc.utils.type(entry) == 'table' and entry.shouldError == true then
+    if pandoc.utils.type(entry) == 'table' and entry.shouldError ~= nil then
       return true
     end
   end
@@ -90,7 +90,13 @@ local function add_names(names, group)
 end
 
 --- Attributes that Pandoc and Quarto put on any div or span.
-local FREE_ATTRIBUTES = { style = true, lang = true, dir = true, width = true, height = true }
+local FREE_ATTRIBUTES = {}
+for _, name in ipairs({
+  'style', 'lang', 'dir', 'width', 'height', 'title', 'label', 'caption', 'column', 'layout',
+  'layout-ncol', 'layout-nrow', 'fig-cap', 'fig-alt', 'fig-align', 'tbl-cap',
+}) do
+  FREE_ATTRIBUTES[name] = true
+end
 
 --- Attribute groups that name an element or every element, not a class.
 local ELEMENT_GROUPS = { _any = true, div = true, span = true, code = true, codeblock = true, header = true }

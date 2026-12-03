@@ -2581,6 +2581,9 @@ do
     'an attribute that no group of the element declares is reported once, with the first declared class')
   equal(found('::: {.note style="color: red" lang="fr" aria-label="x"}\n:::\n'), '',
     'a Pandoc attribute that any element carries is free')
+  equal(found('::: {.note layout-ncol="2" fig-cap="x"}\n:::\n'), '', 'a layout or caption attribute of Quarto is free')
+  equal(found('---\nextensions:\n  docopt:\n    nope: 1\n_quarto:\n  tests:\n    html:\n      shouldError: false\n---\n'),
+    'nil nil', 'a shouldError key of any value takes the document out, as in the render layer')
   equal(found('::: {.note colour="red"}\n:::\n\n::: {.note colour="red"}\n:::\n'), '.note colour',
     'an undeclared attribute that two elements repeat is named once')
   equal(found('---\nextensions:\n  docopt: false\n---\n'), '', 'an extension switched off with a scalar is not checked')
