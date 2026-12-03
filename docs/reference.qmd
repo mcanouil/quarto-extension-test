@@ -187,7 +187,7 @@ A schema with no `$schema` key is read as v2 and gets a warning asking you to de
 
 The conformance layer reads each `.qmd` document under `tests/` with Pandoc, and compares its options with `_schema.yml`.
 This includes the documents of a project case.
-It leaves out a directory whose name starts with `_` or `.`, `node_modules/`, and `tests/generated/`.
+It leaves out a file whose name starts with `_`, and a directory whose name starts with `_` or `.`, `node_modules/`, and `tests/generated/`.
 The check finds an option that the extension ignores, which a render alone does not find.
 
 The name of the extension is the name of its directory under `_extensions/`.
@@ -252,6 +252,8 @@ The cases run in the order of their names.
 The output of each file lands in `tests/_results/logs/unit-<file>.log`.
 When `tests/unit/` holds no `*_test.lua` file, the layer is one skip, `unit/discover`, with the reason `no-unit-tests`.
 A unit file that runs longer than 300 seconds fails as `unit/<file>/timeout`, with the reason `unit-timeout`.
+The limit needs `timeout` or `gtimeout` on the `PATH`, and has no effect without one.
+A file that ignores `SIGTERM` stops 10 seconds after the limit.
 
 ### Render
 

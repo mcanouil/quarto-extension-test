@@ -1,0 +1,8 @@
+---
+title: "A partial"
+format: html
+---
+
+::: {.note colour="red"}
+A partial is not a test document.
+:::

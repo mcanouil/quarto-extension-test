@@ -829,7 +829,7 @@ function M.check_strict_yaml(ext, emit)
     local id = string.format('conformance/yaml-strict/%s/%s', ext.name, file)
     local text = util.read_file(util.join(ext.dir, file))
     if text then
-      local body = text:gsub('^\239\187\191', ''):gsub('^%s*\n', ''):gsub('^%-%-%-[ \t]*\r?\n', '')
+      local body = text:gsub('^\239\187\191', ''):gsub('^%s*\n', ''):gsub('^%-%-%-[ \t]*\r?\n', ''):gsub('^%s*\n', '')
       local ok, err = pcall(pandoc.read, '---\n' .. body .. '\n---\n', 'markdown')
       if ok then
         emit(case(id, 'pass'))

@@ -2581,6 +2581,8 @@ do
     'an attribute that no group of the element declares is reported once, with the first declared class')
   equal(found('::: {.note style="color: red" lang="fr" aria-label="x"}\n:::\n'), '',
     'a Pandoc attribute that any element carries is free')
+  equal(found('::: {.note colour="red"}\n:::\n\n::: {.note colour="red"}\n:::\n'), '.note colour',
+    'an undeclared attribute that two elements repeat is named once')
   equal(found('---\nextensions:\n  docopt: false\n---\n'), '', 'an extension switched off with a scalar is not checked')
   equal(found('---\n_quarto: true\n---\n'), '', 'a `_quarto` key that is not a map does not stop the run')
   local unreadable = found('---\nbroken: [\n---\n')
@@ -2599,6 +2601,8 @@ do
     'a document in a subdirectory is checked')
   equal(outcome(results, 'conformance/document-options/docopt/unreadable'), 'fail document-unreadable',
     'a document that Pandoc cannot read fails with its own reason')
+  check(find_case(results, 'document-options/docopt/_partial') == nil,
+    'a document whose file name starts with `_` is not a test document')
   check(find_case(results, 'document-options/docopt/good') == nil
     and find_case(results, 'document-options/docopt/expects-error') == nil
     and find_case(results, 'document-options/docopt/_skip') == nil,
@@ -2621,6 +2625,9 @@ do
     'a strict YAML reader refuses a duplicate key in `_schema.yml`', strict and strict.failure.message)
   equal(outcome(results, 'conformance/yaml-strict/strict/_extension.yml'), 'pass nil',
     'a leading blank line and a leading `---` line do not fail `_extension.yml`')
+  local blank = find_case(results, 'conformance/yaml-strict/blank/_schema.yml')
+  check(blank and blank.status == 'fail' and blank.failure.message:find('duplicate key "colour"', 1, true) ~= nil,
+    'a blank line after the leading `---` line does not hide a duplicate key', blank and blank.failure.message)
   equal(outcome(run_fixture('clean', '--layer conformance'), 'conformance/yaml-strict/clean/_schema.yml'), 'pass nil',
     'a clean `_schema.yml` passes the strict read')
 end

@@ -10,7 +10,8 @@
 ---   reports them;
 --- - an attribute of a div or a span with a class that the schema declares
 ---   under `classes` or `attributes`, when no attribute group of that class,
----   of the element, or `_any` declares it. A `data-` attribute is free.
+---   of the element, or `_any` declares it. An attribute with a `data-` or `aria-`
+---   prefix, and `style`, `lang`, `dir`, `width` and `height`, are free.
 ---
 --- `<name>` is the directory of the extension under `_extensions/`.
 --- A document that sets `shouldError` for a format is left out, because it
@@ -46,7 +47,7 @@ function M.collect(tests, prefix, found)
       if not is_ignored_dir(name, prefix == nil) then
         M.collect(tests, relative, found)
       end
-    elseif name:match('%.qmd$') then
+    elseif name:match('%.qmd$') and not name:match('^_') then
       found[#found + 1] = relative
     end
   end
@@ -194,7 +195,13 @@ function M.check_text(text, name, loaded)
   })
 
   table.sort(found)
-  return found, nil
+  local unique = {}
+  for _, item in ipairs(found) do
+    if unique[#unique] ~= item then
+      unique[#unique + 1] = item
+    end
+  end
+  return unique, nil
 end
 
 --- Check the test documents of one extension.
@@ -215,9 +222,9 @@ function M.check(ext, tests, emit)
     emit(case(id, 'skip', 'no-usable-schema', 'no v2 `_schema.yml` to check the test documents against'))
     return
   end
-  local relatives = util.is_dir(tests) and M.collect(tests) or {}
+  local relatives = type(tests) == 'string' and util.is_dir(tests) and M.collect(tests) or {}
   if #relatives == 0 then
-    emit(case(id, 'skip', 'no-documents', string.format('no test document under `%s`', tests)))
+    emit(case(id, 'skip', 'no-documents', string.format('no test document under `%s`', tostring(tests))))
     return
   end
 
