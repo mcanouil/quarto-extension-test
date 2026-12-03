@@ -2535,6 +2535,20 @@ do
   check(find_case(results, 'unit/notes') == nil, 'a file that does not end in `_test.lua` is not run')
   check(results and results.status == 'fail' and results.layer_order[1] == 'unit', 'the unit layer fails the run')
 
+  if util.timeout_command() then
+    local cwd = pandoc.system.get_working_directory()
+    local hang_root = pandoc.path.join({ cwd, FIXTURES, 'unit-hang' })
+    local emitted = {}
+    unit.run({
+      root = hang_root,
+      tests = hang_root .. '/_t',
+      extension_dir = pandoc.path.join({ cwd, here, '_extensions/extension-test' }),
+      timeout = 1,
+    }, function(case) emitted[#emitted + 1] = case end)
+    check(#emitted == 1 and emitted[1].id == 'unit/hang/timeout' and emitted[1].status == 'fail'
+      and emitted[1].failure.reason == 'unit-timeout' and emitted[1].failure.message:find('1 seconds', 1, true) ~= nil,
+      'a unit file that outlives the time limit fails with a case of its own', emitted[1] and emitted[1].failure.message)
+  end
   equal(outcome(run_fixture('clean', '--layer unit'), 'unit/discover'), 'skip no-unit-tests',
     'a tests directory with no `unit/*_test.lua` file skips the unit layer')
   local _, usage = util.capture('quarto pandoc lua ' .. util.shell_quote(RUNNER) .. ' --layer units')
@@ -2560,7 +2574,18 @@ do
   equal(found('---\nextensions:\n  other:\n    anything: 1\n---\n'), '', 'the options of another extension are not checked')
   equal(found('::: {.note tone="x" data-y="1" size="2"}\n:::\n'), '.note size',
     'a class takes `_any` and `data-` attributes, and no attribute of another group')
-  equal(found('[x]{.panel size="2" width="3"}\n'), '.panel width', 'the attributes of a span are checked too')
+  equal(found('[x]{.panel size="2" depth="3"}\n'), '.panel depth', 'the attributes of a span are checked too')
+  equal(found('::: {.note .panel size="2" tone="x"}\n:::\n'), '',
+    'an element with two declared classes takes the attributes of both groups')
+  equal(found('::: {.note .panel colour="red"}\n:::\n'), '.note colour',
+    'an attribute that no group of the element declares is reported once, with the first declared class')
+  equal(found('::: {.note style="color: red" lang="fr" aria-label="x"}\n:::\n'), '',
+    'a Pandoc attribute that any element carries is free')
+  equal(found('---\nextensions:\n  docopt: false\n---\n'), '', 'an extension switched off with a scalar is not checked')
+  equal(found('---\n_quarto: true\n---\n'), '', 'a `_quarto` key that is not a map does not stop the run')
+  local unreadable = found('---\nbroken: [\n---\n')
+  check(unreadable:find('^nil Error parsing YAML metadata') ~= nil or unreadable:find('^nil ') ~= nil,
+    'a document that Pandoc refuses to read gives an error, not a list', unreadable)
   equal(found('---\nextensions:\n  docopt:\n    nope: 1\n_quarto:\n  tests:\n    html:\n      shouldError: true\n---\n'),
     'nil nil', 'a document that expects an error is not checked')
 
@@ -2572,6 +2597,8 @@ do
     'every undeclared option and attribute of a document is named', bad and bad.failure.message)
   equal(outcome(results, 'conformance/document-options/docopt/sub/nested'), 'fail undeclared-option',
     'a document in a subdirectory is checked')
+  equal(outcome(results, 'conformance/document-options/docopt/unreadable'), 'fail document-unreadable',
+    'a document that Pandoc cannot read fails with its own reason')
   check(find_case(results, 'document-options/docopt/good') == nil
     and find_case(results, 'document-options/docopt/expects-error') == nil
     and find_case(results, 'document-options/docopt/_skip') == nil,

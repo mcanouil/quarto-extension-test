@@ -10,6 +10,9 @@ local check = require('check')
 
 local M = {}
 
+--- The time limit of one unit file, in seconds.
+M.TIMEOUT = 300
+
 --- The unit test files of a tests directory, sorted by name.
 --- @param tests string the tests directory
 --- @return string[] names file names under `<tests>/unit/`
@@ -132,6 +135,7 @@ function M.run(options, emit)
 
   local child = util.join(options.extension_dir, 'run-unit.lua')
   local log_dir = util.join(options.tests, '_results', 'logs')
+  local timeout = options.timeout or M.TIMEOUT
   pcall(pandoc.system.make_directory, log_dir, true)
 
   for _, name in ipairs(files) do
@@ -139,18 +143,36 @@ function M.run(options, emit)
     local log_path = util.join(log_dir, 'unit-' .. stem .. '.log')
     local stdout_path, stderr_path = log_path .. '.stdout', log_path .. '.stderr'
     local command = string.format(
-      'cd %s && { EXTENSION_TEST_ROOT=%s EXTENSION_TEST_TESTS=%s quarto pandoc lua %s %s < /dev/null > %s 2> %s; }',
+      'cd %s && { EXTENSION_TEST_ROOT=%s EXTENSION_TEST_TESTS=%s %squarto pandoc lua %s %s < /dev/null > %s 2> %s; }',
       util.shell_quote(options.root), util.shell_quote(options.root), util.shell_quote(options.tests),
-      util.shell_quote(child), util.shell_quote(util.join(options.tests, 'unit', name)),
+      util.timeout_prefix(timeout), util.shell_quote(child), util.shell_quote(util.join(options.tests, 'unit', name)),
       util.shell_quote(stdout_path), util.shell_quote(stderr_path))
+    local started = os.time()
     local code = util.capture(command)
+    local elapsed = os.time() - started
     local stdout, stderr = util.read_file(stdout_path) or '', util.read_file(stderr_path) or ''
     os.remove(stdout_path)
     os.remove(stderr_path)
     util.write_file(log_path, table.concat({
       '$ quarto pandoc lua run-unit.lua ' .. name, 'exit ' .. code, '', '# stdout', stdout, '', '# stderr', stderr, '',
     }, '\n'))
-    for _, case in ipairs(M.grade(stem, code, stdout, stderr, log_path)) do
+    local cases
+    if util.timed_out(code, util.timeout_command() and timeout, elapsed) then
+      cases = { {
+        id = 'unit/' .. stem .. '/timeout',
+        layer = 'unit',
+        status = 'fail',
+        failure = {
+          stage = 'unit',
+          reason = 'unit-timeout',
+          message = 'the unit file exceeded ' .. timeout .. ' seconds',
+          log = log_path,
+        },
+      } }
+    else
+      cases = M.grade(stem, code, stdout, stderr, log_path)
+    end
+    for _, case in ipairs(cases) do
       case.target = { kind = 'unit', document = 'unit/' .. name }
       emit(case)
     end

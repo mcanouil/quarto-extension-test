@@ -198,10 +198,13 @@ For each document, the check reports these items:
 - A key of an object option that its `properties` do not declare, when the option sets `additionalProperties: false`.
 - An attribute of a div or a span with a class that `classes` or `attributes` declares, when no group of `attributes` declares it.
   The groups that apply are the group of the class, the group of the element (`div` or `span`), and `_any`.
-  An attribute that starts with `data-` is always accepted.
+  An attribute that starts with `data-` or `aria-`, and `style`, `lang`, `dir`, `width` and `height`, are always accepted.
+  An element with more than one declared class takes the groups of all of them, and an attribute that none declares is named once, with the first declared class.
 
 A document that sets `shouldError` for a format is not checked, because it can use a wrong key on purpose.
 A document with an undeclared item fails as `conformance/document-options/<extension>/<document path without .qmd>`, with the reason `undeclared-option`.
+A document that Pandoc cannot read fails the same way, with the reason `document-unreadable`.
+An `extensions.<name>` value that is not a map, such as `false`, is not checked.
 The message names each item, such as `extensions.greeting.colur` or `.note colour`.
 When no document fails, one case `conformance/document-options/<extension>` passes.
 The check is a skip with `no-usable-schema` when the extension has no v2 `_schema.yml`, and with `no-documents` when `tests/` holds no document.
@@ -248,7 +251,7 @@ The cases run in the order of their names.
 
 The output of each file lands in `tests/_results/logs/unit-<file>.log`.
 When `tests/unit/` holds no `*_test.lua` file, the layer is one skip, `unit/discover`, with the reason `no-unit-tests`.
-The unit layer has no time limit.
+A unit file that runs longer than 300 seconds fails as `unit/<file>/timeout`, with the reason `unit-timeout`.
 
 ### Render
 

@@ -58,7 +58,8 @@ end
 --- @param meta table Pandoc metadata
 --- @return boolean
 local function expects_error(meta)
-  local block = meta._quarto and meta._quarto.tests
+  local quarto = meta._quarto
+  local block = pandoc.utils.type(quarto) == 'table' and quarto.tests or nil
   if pandoc.utils.type(block) ~= 'table' then
     return false
   end
@@ -86,6 +87,9 @@ local function add_names(names, group)
     end
   end
 end
+
+--- Attributes that Pandoc and Quarto put on any div or span.
+local FREE_ATTRIBUTES = { style = true, lang = true, dir = true, width = true, height = true }
 
 --- Attribute groups that name an element or every element, not a class.
 local ELEMENT_GROUPS = { _any = true, div = true, span = true, code = true, codeblock = true, header = true }
@@ -151,7 +155,9 @@ function M.check_text(text, name, loaded)
   end
 
   local found = {}
-  local values = schema.extract_meta_options(doc.meta, name)
+  local extensions = doc.meta.extensions
+  local scoped = pandoc.utils.type(extensions) == 'table' and extensions[name] or nil
+  local values = pandoc.utils.type(scoped) == 'table' and schema.extract_meta_options(doc.meta, name) or {}
   if next(values) ~= nil then
     local _, _, _, _, findings = schema.validate(values, loaded.options or {}, { unknown = 'error' })
     for _, finding in ipairs(findings or {}) do
@@ -163,14 +169,22 @@ function M.check_text(text, name, loaded)
 
   local classes = classes_of(loaded)
   local function check_element(element, kind)
+    local declared = {}
     for _, class in ipairs(element.classes) do
-      local accepted = classes[class] and classes[class][kind]
-      if accepted then
-        for attribute in pairs(element.attributes) do
-          if not accepted[attribute] and not attribute:match('^data%-') then
-            found[#found + 1] = '.' .. class .. ' ' .. attribute
-          end
-        end
+      if classes[class] then
+        declared[#declared + 1] = class
+      end
+    end
+    if #declared == 0 then
+      return
+    end
+    for attribute in pairs(element.attributes) do
+      local accepted = FREE_ATTRIBUTES[attribute] or attribute:match('^data%-') or attribute:match('^aria%-')
+      for _, class in ipairs(declared) do
+        accepted = accepted or classes[class][kind][attribute]
+      end
+      if not accepted then
+        found[#found + 1] = '.' .. declared[1] .. ' ' .. attribute
       end
     end
   end
