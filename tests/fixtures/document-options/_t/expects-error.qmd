@@ -1,0 +1,11 @@
+---
+title: "A wrong key on purpose"
+format: html
+extensions:
+  docopt:
+    unknown: true
+_quarto:
+  tests:
+    html:
+      shouldError: true
+---

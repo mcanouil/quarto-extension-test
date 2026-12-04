@@ -1,0 +1,23 @@
+---
+title: "Declared options"
+format: html
+extensions:
+  docopt:
+    color: red
+    box:
+      width: 2cm
+    extra:
+      undeclared: free
+---
+
+::: {.note tone="calm" data-mark="1"}
+A note.
+:::
+
+::: {.panel size="2"}
+A panel.
+:::
+
+::: {.other anything="1"}
+A class the schema does not declare.
+:::

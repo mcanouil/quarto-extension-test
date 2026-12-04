@@ -68,10 +68,13 @@ Rendering a document is not a test on its own.
 An extension that fails to load writes a warning, Quarto still exits 0, and a check that reads the exit code alone reports success.
 
 `extension-test` reads what the render leaves behind instead.
-It checks the extension in three layers:
+It checks the extension in four layers:
 
 Conformance
-: The manifest, the files it contributes, `_schema.yml`, and any vendored dependencies are valid and consistent.
+: The manifest, the files it contributes, `_schema.yml`, and any vendored dependencies are valid and consistent, and the test documents set only the options that `_schema.yml` declares.
+
+Unit
+: The Lua unit tests in `tests/unit/*_test.lua` pass, each file in a process of its own.
 
 Render
 : Every test document renders to each of its formats, with no error logged, no unresolved extension, and no shortcode left unexpanded.
@@ -101,7 +104,7 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua
 ```
 
 That is enough to start.
-With no test document, the render layer falls back to `example.qmd` or `template.qmd` at the repository root, and the other two layers need nothing at all.
+With no test document, the render layer falls back to `example.qmd` or `template.qmd` at the repository root, and the conformance and smoke layers need nothing at all.
 
 To add a case of your own, write a `tests/*.qmd` document and describe it in a `_quarto.tests` block, the block that q2 `quarto call test` reads:
 

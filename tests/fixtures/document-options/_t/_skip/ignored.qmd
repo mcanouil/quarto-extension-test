@@ -1,0 +1,6 @@
+---
+title: "An ignored directory"
+extensions:
+  docopt:
+    missing: true
+---

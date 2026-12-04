@@ -254,31 +254,36 @@ quarto pandoc lua _extensions/extension-test/run.lua \
 The summary goes to standard error:
 
 ```txt
-  conformance  ok    5 passed, 0 failed, 1 skipped
+  conformance  ok    7 passed, 0 failed, 2 skipped
+  unit         skip  0 passed, 0 failed, 1 skipped
   render       skip  0 passed, 0 failed, 1 skipped
   smoke        ok    4 passed, 0 failed, 0 skipped
-  PASS: 11 cases, 9 passed, 0 failed, 2 skipped, 0 warnings
+  PASS: 15 cases, 11 passed, 0 failed, 4 skipped, 0 warnings
 ```
 
 The TAP goes to standard output:
 
 ```txt
 TAP version 13
-1..11
+1..15
 ok 1 - conformance/manifest/clean
 ok 2 - conformance/path/clean/shortcodes/clean.lua
 ok 3 - conformance/schema/clean
 ok 4 - conformance/descriptors/clean
 ok 5 - conformance/defaults/clean
 ok 6 - conformance/vendored/clean # SKIP no-dependency-manifest
-ok 7 - render/discover # SKIP no-test-document
-ok 8 - smoke/generated/clean-options-defaults/html
-ok 9 - smoke/generated/clean-options-full/html
-ok 10 - smoke/generated/clean-shortcode-clean-minimal/html
-ok 11 - smoke/generated/clean-shortcode-clean-full/html
+ok 7 - conformance/yaml-strict/clean/_extension.yml
+ok 8 - conformance/yaml-strict/clean/_schema.yml
+ok 9 - conformance/document-options/clean # SKIP no-documents
+ok 10 - unit/discover # SKIP no-unit-tests
+ok 11 - render/discover # SKIP no-test-document
+ok 12 - smoke/generated/clean-options-defaults/html
+ok 13 - smoke/generated/clean-options-full/html
+ok 14 - smoke/generated/clean-shortcode-clean-minimal/html
+ok 15 - smoke/generated/clean-shortcode-clean-full/html
 ```
 
-The render layer had nothing to render, and says so.
+The unit and render layers had nothing to run, and say so.
 The smoke layer still tested the shortcode four ways from the schema alone.
 
 ## Continuous integration
