@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0 (2026-12-04)
+
 - feat: Run the Lua unit tests in `tests/unit/*_test.lua` as a new `unit` layer, one process per file, with one case per test. Pick it with `--layer unit`.
 - feat: Check in the conformance layer that `_extension.yml` and `_schema.yml` load with a strict YAML reader, and that the test documents set only the options and class attributes that `_schema.yml` declares.
 
