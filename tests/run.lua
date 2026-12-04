@@ -2619,6 +2619,20 @@ end
 io.stdout:write('# yaml strict\n')
 
 do
+  local function duplicate(text)
+    local key, line = conformance.duplicate_key(text)
+    return key and (key .. '@' .. line) or 'none'
+  end
+  equal(duplicate('a: 1\nb: 2\n'), 'none', 'distinct keys are not a duplicate')
+  equal(duplicate('a: 1\nb: 2\na: 3\n'), 'a@3', 'a repeated top-level key is a duplicate')
+  equal(duplicate('options:\n  colour:\n    type: string\n  colour:\n    type: string\n'), 'colour@4',
+    'a repeated nested key is a duplicate')
+  equal(duplicate('a:\n  x: 1\nb:\n  x: 2\n'), 'none', 'the same key under two parents is not a duplicate')
+  equal(duplicate('list:\n  - name: a\n    v: 1\n  - name: b\n    v: 2\n'), 'none',
+    'the same key in two items of a list is not a duplicate')
+  equal(duplicate('text: |\n  a: 1\n  a: 2\nother: x # a: 1\n'), 'none',
+    'a block scalar and a comment are not read as keys')
+  equal(duplicate('"a": 1\n' .. "'a': 2\n"), 'a@2', 'a quoted key counts as the bare key')
   local results = run_fixture('yaml-strict', '--layer conformance')
   equal(outcome(results, 'conformance/schema/strict'), 'pass nil',
     'the schema reader of the framework accepts a duplicate key')

@@ -809,6 +809,62 @@ local function check_dependencies(ext, dependencies_schema, emit)
   return parsed
 end
 
+--- The first mapping key that a YAML text repeats under the same parent.
+---
+--- Only some versions of Pandoc refuse a duplicate key, so the check does not
+--- rely on them. It reads block mappings and lists by indentation, and skips
+--- comments and block scalars. A flow mapping is not read.
+--- @param text string
+--- @return string|nil key
+--- @return integer|nil line
+function M.duplicate_key(text)
+  local scopes = {}
+  local block_indent = nil
+  local number = 0
+  for line in (text .. '\n'):gmatch('(.-)\r?\n') do
+    number = number + 1
+    local indent = #line:match('^ *')
+    local rest = line:sub(indent + 1)
+    local skip = rest == '' or rest:sub(1, 1) == '#' or rest:match('^%-%-%-%s*$') ~= nil
+    if block_indent and not skip then
+      if indent > block_indent then
+        skip = true
+      else
+        block_indent = nil
+      end
+    end
+    if not skip then
+      local content = indent
+      local fresh = false
+      local item = rest:match('^%-%s+(.*)$')
+      while item do
+        content = content + (#rest - #item)
+        rest, item, fresh = item, item:match('^%-%s+(.*)$'), true
+      end
+      local probe = rest .. ' '
+      local key = probe:match('^"([^"]*)"%s*:%s') or probe:match("^'([^']*)'%s*:%s")
+        or probe:match('^([^%s"\'#{%[][^:]*):%s')
+      if key then
+        while #scopes > 0 and (scopes[#scopes].indent > content or (fresh and scopes[#scopes].indent == content)) do
+          scopes[#scopes] = nil
+        end
+        if #scopes == 0 or scopes[#scopes].indent < content then
+          scopes[#scopes + 1] = { indent = content, keys = {} }
+        end
+        local keys = scopes[#scopes].keys
+        if keys[key] then
+          return key, number
+        end
+        keys[key] = true
+        if rest:match('[:%s][|>][+-]?%d*%s*$') then
+          block_indent = content
+        end
+      end
+    end
+  end
+  return nil, nil
+end
+
 --- Read `_extension.yml` and `_schema.yml` with the YAML reader of Pandoc.
 ---
 --- The schema reader of this framework reads a subset of YAML, and accepts
@@ -831,6 +887,10 @@ function M.check_strict_yaml(ext, emit)
     if text then
       local body = text:gsub('^\239\187\191', ''):gsub('^%s*\n', ''):gsub('^%-%-%-[ \t]*\r?\n', ''):gsub('^%s*\n', '')
       local ok, err = pcall(pandoc.read, '---\n' .. body .. '\n---\n', 'markdown')
+      local duplicate, at = M.duplicate_key(text)
+      if duplicate then
+        ok, err = false, string.format('duplicate key "%s" at line %d', duplicate, at)
+      end
       if ok then
         emit(case(id, 'pass'))
       else
