@@ -1707,6 +1707,12 @@ do
   check(render.has_unexpanded(leaked) == true,
     'a shortcode left in the body is still read as unexpanded')
 
+  -- A PDF holds compressed streams, whose bytes can spell the marker by chance.
+  local binary = util.join(scratch, 'binary.pdf')
+  util.write_file(binary, '%PDF-1.7\nstream\n\x9c{{<\x01\nendstream\n')
+  check(render.has_unexpanded(binary) == false,
+    'the bytes of a binary output are not read as unexpanded shortcode text')
+
   util.remove_tree(scratch)
 end
 
