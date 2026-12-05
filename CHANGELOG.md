@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix: Do not scan binary outputs, such as PDF, for shortcode text. Their compressed bytes can match by chance, which failed a Typst case whose document had no shortcode.
+
 ## 0.7.0 (2026-12-04)
 
 - feat: Run the Lua unit tests in `tests/unit/*_test.lua` as a new `unit` layer, one process per file, with one case per test. Pick it with `--layer unit`.
