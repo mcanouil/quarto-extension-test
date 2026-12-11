@@ -9,6 +9,7 @@ authors:
 page-layout: full
 title-block-style: none
 toc: false
+lightbox: auto
 anchor-sections: false
 ---
 
@@ -60,6 +61,23 @@ Then install it with [Quarto Wizard](https://m.canouil.dev/quarto-wizard):
 :::
 
 :::
+
+:::
+
+## See it in a terminal
+
+This is one real run of `extension-test` on a fixture of this repository, drawn in a code window.
+The report is short when it passes, and names each failing case with its reason when it does not.
+
+::: {layout-ncol=2}
+
+![A passing run: four layers, all ok or skipped](assets/gallery/terminal-html-pass.png){group="terminal" fig-alt="A code window titled Terminal. The command runs extension-test on the clean fixture. The summary lists conformance and smoke as ok, unit and render as skip, and ends with PASS: 15 cases, 11 passed, 0 failed." width="800" height="250" loading="lazy"}
+
+![A failing run: the failing case and its reason](assets/gallery/terminal-html-light.png){group="terminal" fig-alt="A code window titled Terminal. The summary shows conformance as FAIL, with one line naming the pattern that does not compile, and ends with FAIL: 13 cases, 1 failed. The exit status is 1." width="800" height="311" loading="lazy"}
+
+![The same failing run, in the dark scheme](assets/gallery/terminal-html-dark.png){group="terminal" fig-alt="The failing summary again, on a dark background." width="800" height="311" loading="lazy"}
+
+![The TAP of the failing run](assets/gallery/terminal-html-tap.png){group="terminal" fig-alt="A code window titled Standard output. It lists 13 TAP lines. Line 4 reads not ok, followed by a block with the stage, the reason pattern-uncompilable and the message." width="800" height="511" loading="lazy"}
 
 :::
 
