@@ -1,0 +1,85 @@
+---
+title: "One run of extension-test"
+subtitle: "A passing report and a failing report, as the terminal shows them"
+filters:
+  - code-window
+format:
+  html:
+    output-file: terminal
+    theme:
+      light: cosmo
+      dark: darkly
+    respect-user-color-scheme: true
+    code-overflow: wrap
+    embed-resources: true
+---
+
+The text below comes from two real runs of `extension-test` on fixtures of this repository.
+Standard error holds the summary, and standard output holds the TAP.
+
+## A passing run
+
+::: {#pass}
+
+```{.bash filename="Terminal"}
+$ quarto pandoc lua _extensions/extension-test/run.lua \
+    --root tests/fixtures/clean --tests tests/fixtures/clean/_t
+  conformance  ok    7 passed, 0 failed, 2 skipped
+  unit         skip  0 passed, 0 failed, 1 skipped
+  render       skip  0 passed, 0 failed, 1 skipped
+  smoke        ok    4 passed, 0 failed, 0 skipped
+  PASS: 15 cases, 11 passed, 0 failed, 4 skipped, 0 warnings
+$ echo $?
+0
+```
+
+:::
+
+## A failing run
+
+::: {#fail}
+
+```{.bash filename="Terminal"}
+$ quarto pandoc lua _extensions/extension-test/run.lua \
+    --root tests/fixtures/bad-pattern --tests tests/fixtures/bad-pattern/_t
+  conformance  FAIL  6 passed, 1 failed, 2 skipped
+  unit         skip  0 passed, 0 failed, 1 skipped
+  render       skip  0 passed, 0 failed, 1 skipped
+  smoke        ok    1 passed, 0 failed, 1 skipped
+  FAIL conformance/pattern/patt/options.code/pattern
+       conformance: `options.code.pattern` does not compile: unsupported quantifier applied to a group
+  FAIL: 13 cases, 7 passed, 1 failed, 5 skipped, 0 warnings
+$ echo $?
+1
+```
+
+:::
+
+## The TAP of the failing run
+
+::: {#tap}
+
+```{.txt filename="Standard output"}
+TAP version 13
+1..13
+ok 1 - conformance/manifest/patt
+ok 2 - conformance/path/patt/shortcodes/patt.lua
+ok 3 - conformance/schema/patt
+not ok 4 - conformance/pattern/patt/options.code/pattern
+  ---
+  stage: "conformance"
+  reason: "pattern-uncompilable"
+  message: "`options.code.pattern` does not compile: unsupported quantifier applied to a group"
+  ...
+ok 5 - conformance/defaults/patt
+ok 6 - conformance/vendored/patt # SKIP no-dependency-manifest
+ok 7 - conformance/yaml-strict/patt/_extension.yml
+ok 8 - conformance/yaml-strict/patt/_schema.yml
+ok 9 - conformance/document-options/patt # SKIP no-documents
+ok 10 - unit/discover # SKIP no-unit-tests
+ok 11 - render/discover # SKIP no-test-document
+ok 12 - smoke/patt/options/code # SKIP no-value-derivable
+ok 13 - smoke/generated/patt-options-defaults/html
+```
+
+:::

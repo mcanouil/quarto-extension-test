@@ -1,0 +1,33 @@
+version: 1
+root: ..
+build: _samples
+output: assets/gallery
+base-path: "/quarto-extension-test"
+inputs:
+  - _samples
+  - ../_extensions/extension-test
+  - _scripts/capture.sh
+  - _scripts/render-samples.sh
+  - _scripts/sync-extension.sh
+shots:
+  - name: terminal-html-pass
+    source: _output/terminal.html
+    kind: html
+    target: "#pass"
+    viewport: {width: 1280, height: 800}
+  - name: terminal-html-light
+    source: _output/terminal.html
+    kind: html
+    target: "#fail"
+    viewport: {width: 1280, height: 800}
+  - name: terminal-html-tap
+    source: _output/terminal.html
+    kind: html
+    target: "#tap"
+    viewport: {width: 1280, height: 800}
+  - name: terminal-html-dark
+    source: _output/terminal.html
+    kind: html
+    target: "#fail"
+    scheme: dark
+    viewport: {width: 1280, height: 800}
