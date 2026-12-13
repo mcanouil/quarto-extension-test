@@ -14,20 +14,17 @@ shots:
     source: _output/terminal.html
     kind: html
     target: "#pass"
+    scheme: dark
     viewport: {width: 1280, height: 800}
-  - name: terminal-html-light
+  - name: terminal-html-fail
     source: _output/terminal.html
     kind: html
     target: "#fail"
+    scheme: dark
     viewport: {width: 1280, height: 800}
   - name: terminal-html-tap
     source: _output/terminal.html
     kind: html
     target: "#tap"
-    viewport: {width: 1280, height: 800}
-  - name: terminal-html-dark
-    source: _output/terminal.html
-    kind: html
-    target: "#fail"
     scheme: dark
     viewport: {width: 1280, height: 800}
