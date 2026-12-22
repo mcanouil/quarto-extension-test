@@ -2561,6 +2561,91 @@ do
   check(usage:find('unknown layer `units`', 1, true) ~= nil, '--layer refuses a name that is not a layer', usage)
 end
 
+io.stdout:write('# shard\n')
+
+do
+  local shard = require('shard')
+
+  local parsed = shard.parse('2/4')
+  check(parsed and parsed.index == 2 and parsed.count == 4, 'a shard is read as an index and a count')
+  for _, text in ipairs({ '', '2', '0/2', '3/2', '1/0', '-1/2', '1.5/2', '1/2/3', ' 1/2', 'invalid/9' }) do
+    local value, err = shard.parse(text)
+    check(value == nil and err ~= nil, string.format('the shard `%s` is refused', text))
+  end
+
+  -- Pinned, because a change to the assignment between two runner versions
+  -- would make shards of different versions disagree on who runs a case.
+  equal(shard.of('book', 3), 1, 'the shard of `book` is stable')
+  equal(shard.of('site', 3), 2, 'the shard of `site` is stable')
+  equal(shard.of('document.qmd', 3), 3, 'the shard of `document.qmd` is stable')
+
+  local documents = {}
+  for index = 1, 40 do
+    documents[index] = { relative = 'folder/case-' .. index .. '.qmd' }
+  end
+  equal(#shard.filter(documents, nil), #documents, 'without a shard every document is kept')
+  local misplaced = 0
+  for count = 1, 8 do
+    local seen = {}
+    for index = 1, count do
+      for _, document in ipairs(shard.filter(documents, { index = index, count = count })) do
+        seen[document.relative] = (seen[document.relative] or 0) + 1
+      end
+    end
+    for _, document in ipairs(documents) do
+      if seen[document.relative] ~= 1 then
+        misplaced = misplaced + 1
+      end
+    end
+  end
+  equal(misplaced, 0, 'for 1 to 8 shards every document is in exactly one shard')
+end
+
+do
+  --- The number of times each case identifier occurs.
+  local function count_ids(results, counts)
+    for _, case in ipairs((results or {}).cases or {}) do
+      counts[case.id] = (counts[case.id] or 0) + 1
+    end
+    return counts
+  end
+
+  local whole = count_ids(run_fixture('project-book'), {})
+  local split, layers = {}, {}
+  for index = 1, 3 do
+    local results = run_fixture('project-book', '--shard ' .. index .. '/3')
+    count_ids(results, split)
+    layers[index] = table.concat((results or {}).layer_order or {}, ' ')
+  end
+  local differences = {}
+  for id, count in pairs(whole) do
+    if split[id] ~= count then
+      differences[#differences + 1] = id
+    end
+  end
+  for id in pairs(split) do
+    if not whole[id] then
+      differences[#differences + 1] = id
+    end
+  end
+  check(next(whole) ~= nil and #differences == 0,
+    'three shards together run the cases of a whole run, each once', table.concat(differences, ', '))
+  equal(layers[1], 'conformance unit render smoke', 'the first shard runs every layer')
+  equal(layers[2], 'render', 'a later shard runs the render layer only')
+
+  local empty = run_fixture('project-book', '--shard 4/4')
+  equal(outcome(empty, 'render/shard'), 'skip empty-shard', 'a shard with no document reports a skip')
+  equal(empty and empty.summary.total, 1, 'a shard with no document reports nothing else')
+
+  equal(outcome(run_fixture('clean', '--layer unit --shard 2/2'), 'unit/shard'), 'skip empty-shard',
+    'a later shard of a layer it does not run reports a skip')
+
+  local code, _, stderr = run_stage('clean', '--stage --shard 1/2')
+  check(code == 2 and stderr:find('`--shard` cannot be used', 1, true) ~= nil, '`--shard` with `--stage` is refused', stderr)
+  code, _, stderr = run_stage('clean', '--shard 3/2')
+  check(code == 2 and stderr:find('3/2', 1, true) ~= nil, 'an index above the count is refused', stderr)
+end
+
 io.stdout:write('# document options\n')
 
 do
