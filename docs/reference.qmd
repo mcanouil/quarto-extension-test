@@ -474,7 +474,7 @@ The runner selects the shard of a document from its path.
 Each document runs in one shard only, and a directory with its own `_quarto.yml` stays whole.
 The conformance, unit and smoke layers run in the first shard only.
 Every shard contains the full repository, so documents can share files across directories.
-A shard that has no document reports one skip with the reason `empty-shard`.
+If a shard after the first has no document, it reports one skip with the reason `empty-shard`.
 
 Each shard installs Quarto and the other tools again, so more shards use more runner minutes in total.
 The split is not exact, because the runner does not know how long a document takes.

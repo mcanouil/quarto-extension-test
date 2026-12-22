@@ -75,6 +75,12 @@ jobs:
             printf 'Error: the action accepted the shard 3/2 (outcome %s).\n' "${OUTCOME}" >&2
             exit 1
           fi
+          # The runner refuses 3/2 too, so a failure alone does not prove that
+          # the action refused it. The action does so before it sets up Quarto.
+          if command -v quarto > /dev/null; then
+            printf 'Error: the action set up Quarto before it refused the shard 3/2.\n' >&2
+            exit 1
+          fi
 
       # The guard must fail before any install, so this costs seconds.
       - name: Run the action with an apt package name that is an option
