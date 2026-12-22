@@ -16,6 +16,11 @@ on:
         required: false
         default: '["release"]'
         type: string
+      shards:
+        description: "Number of parallel jobs that share the test documents, from 1 to 8, for each Quarto channel."
+        required: false
+        default: 1
+        type: number
       node-version:
         description: "Node.js version to set up for a check command, for example `22`. Empty sets up no Node.js."
         required: false
@@ -47,12 +52,16 @@ permissions:
 
 jobs:
   test:
-    name: Test (${{ matrix.quarto }})
+    name: Test (${{ matrix.quarto }}${{ inputs.shards != 1 && format(', shard {0}/{1}', matrix.shard, inputs.shards) || '' }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         quarto: ${{ fromJSON(inputs.quarto-channels) }}
+        # GitHub expressions have no range function, so the list of shards is
+        # looked up. A number outside 1 to 8 gives the shard `invalid`, which
+        # the action refuses with a message.
+        shard: ${{ fromJSON('[["invalid"],[1],[1,2],[1,2,3],[1,2,3,4],[1,2,3,4,5],[1,2,3,4,5,6],[1,2,3,4,5,6,7],[1,2,3,4,5,6,7,8]]')[inputs.shards] || fromJSON('["invalid"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -72,6 +81,7 @@ jobs:
         uses: ./.extension-test/.github/actions/extension-test
         with:
           quarto: ${{ matrix.quarto }}
+          shard: ${{ inputs.shards != 1 && format('{0}/{1}', matrix.shard, inputs.shards) || '' }}
           node-version: ${{ inputs.node-version }}
           playwright-browsers: ${{ inputs.playwright-browsers }}
           apt-packages: ${{ inputs.apt-packages }}
