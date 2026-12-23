@@ -2801,6 +2801,14 @@ do
     '<body>', '<script>var notes = "<body></body>";</script>', '</body>', '</html>', '',
   }, '\n'))
   local text_path = util.shell_quote(deck_path)
+
+  -- A Quarto that fails every command stands for one with no `quarto call axe`.
+  local stub = here .. 'tests/_results/stub/quarto'
+  util.write_file(stub, '#!/bin/sh\nexit 1\n')
+  util.capture('chmod +x ' .. util.shell_quote(stub))
+  code, out = helper('axe_clean', 'PATH="$PWD/tests/_results/stub:$PATH" EXTENSION_TEST_OUTPUT=' .. text_path .. ' ')
+  check(out:find('Bail out! this Quarto has no "quarto call axe"', 1, true) ~= nil and code == 1,
+    'axe_clean bails out on a Quarto with no axe', out)
   equal(helper('has ' .. text_path .. " 'Probe target'"), 0, 'has finds a fixed string')
   equal(helper('lacks ' .. text_path .. " 'Probe target'"), 1, 'lacks refuses a string that is there')
 

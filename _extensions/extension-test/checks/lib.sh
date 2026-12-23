@@ -59,6 +59,13 @@ tap_done() {
 	[ "${tap_failed}" -eq 0 ]
 }
 
+# Stop the hook with a TAP bail-out: a hook that cannot run must not pass.
+# $1 reason.
+bail() {
+	printf 'Bail out! %s\n' "$1"
+	exit 1
+}
+
 # Stop with the skip code, for a format that the hook does not check.
 # $1 hook name.
 skip_format() {
@@ -66,13 +73,10 @@ skip_format() {
 	exit 77
 }
 
-# Stop when a command is missing: a hook that cannot run must not pass.
+# Stop when a command is missing.
 # $1 command.
 need() {
-	if ! command -v "$1" >/dev/null 2>&1; then
-		printf 'Bail out! %s is not installed\n' "$1"
-		exit 1
-	fi
+	command -v "$1" >/dev/null 2>&1 || bail "$1 is not installed"
 }
 
 # Succeed when a file holds a fixed string.
@@ -107,8 +111,7 @@ find_verapdf() {
 			return 0
 		fi
 	done
-	printf 'Bail out! veraPDF is not installed; run "quarto install verapdf", or set VERAPDF to its command line.\n'
-	exit 1
+	bail 'veraPDF is not installed; run "quarto install verapdf", or set VERAPDF to its command line.'
 }
 
 # Succeed when the PDF complies with the PDF/UA-1 profile of veraPDF.
@@ -166,8 +169,7 @@ find_browser() {
 			return 0
 		fi
 	done
-	printf 'Bail out! no Chromium-based browser found; set CHROME_PATH to one.\n'
-	exit 1
+	bail 'no Chromium-based browser found; set CHROME_PATH to one.'
 }
 
 # Run quarto call axe, and answer its exit status. If the scan fails, print the
@@ -200,12 +202,13 @@ axe_scan() {
 # tests project.
 axe_clean() {
 	local scratch status=0
-	if ! quarto call axe --help >/dev/null 2>&1; then
-		printf 'Bail out! this Quarto has no "quarto call axe"; use Quarto 1.11.4 or later.\n'
-		exit 1
-	fi
 	scratch="$(mktemp -d)"
 	axe_scan "${scratch}/report.md" "$(dirname "${output}")" --pages "$(basename "${output}")" --settle 500 || status=$?
+	# Asked only after a scan with no report, so a passing page starts Quarto once.
+	if [ "${status}" -ne 0 ] && [ ! -f "${scratch}/report.md" ] && ! quarto call axe --help >/dev/null 2>&1; then
+		rm -rf "${scratch}"
+		bail 'this Quarto has no "quarto call axe"; use Quarto 1.11.4 or later.'
+	fi
 	rm -rf "${scratch}"
 	return "${status}"
 }
@@ -220,7 +223,7 @@ axe_clean() {
 # $1 deck HTML file. $2 probe script. The rest are slide ids.
 probe_slides() {
 	local probe="${1%.html}-probe.html"
-	python3 -I - "$1" "${probe}" "$2" "${@:3}" <<'PY'
+	python3 -I - "$1" "${probe}" "${@:2}" <<'PY'
 import json
 import sys
 

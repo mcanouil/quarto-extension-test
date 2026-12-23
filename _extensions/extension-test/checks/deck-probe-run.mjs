@@ -38,7 +38,7 @@ const child = spawn(browser, [
 let browserError = "";
 child.stderr.on("data", (chunk) => { browserError += chunk; });
 
-const finish = async (text, code) => {
+const finish = async (text) => {
   const closed = new Promise((resolve) => {
     if (child.exitCode !== null || child.signalCode !== null) resolve();
     else child.once("exit", resolve);
@@ -47,7 +47,7 @@ const finish = async (text, code) => {
   await closed;
   rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   // A write to a pipe is asynchronous, so the process exits once it drains.
-  process.stdout.write(text ? `${text}\n` : "", () => process.exit(code));
+  process.stdout.write(text ? `${text}\n` : "", () => process.exit(text === null ? 1 : 0));
 };
 
 try {
@@ -117,8 +117,8 @@ try {
     await sleep(200);
   }
   if (lost !== null) console.error(`deck-probe-run: ${lost}${browserError ? `\n${browserError.trim()}` : ""}`);
-  await finish(text, text === null ? 1 : 0);
+  await finish(text);
 } catch (error) {
   console.error(`deck-probe-run: ${error.message}`);
-  await finish(null, 1);
+  await finish(null);
 }
