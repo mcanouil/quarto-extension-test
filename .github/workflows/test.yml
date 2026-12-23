@@ -57,6 +57,32 @@ jobs:
           fi
 
       # The guard must fail before any install, so this costs seconds.
+      - name: Run the action with a shard above the count
+        id: shard-above-count
+        continue-on-error: true
+        uses: ./.github/actions/extension-test
+        with:
+          runner: "_extensions/extension-test/run.lua"
+          shard: "3/2"
+
+      - name: Expect that run to fail
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.shard-above-count.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "${OUTCOME}" != "failure" ]]; then
+            printf 'Error: the action accepted the shard 3/2 (outcome %s).\n' "${OUTCOME}" >&2
+            exit 1
+          fi
+          # The runner refuses 3/2 too, so a failure alone does not prove that
+          # the action refused it. The action does so before it sets up Quarto.
+          if command -v quarto > /dev/null; then
+            printf 'Error: the action set up Quarto before it refused the shard 3/2.\n' >&2
+            exit 1
+          fi
+
+      # The guard must fail before any install, so this costs seconds.
       - name: Run the action with an apt package name that is an option
         id: apt-option
         continue-on-error: true

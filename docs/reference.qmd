@@ -137,6 +137,7 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua [options]
 | `--root <dir>` | The parent of the tests directory | Repository root. |
 | `--tests <dir>` | Found from the runner's location | Tests directory. |
 | `--layer <name>` | All four | `conformance`, `unit`, `render`, or `smoke`. Repeat it to run several. |
+| `--shard <index>/<count>` | Off | Run one share of the test documents, such as `2/4`. See "Shards". |
 | `--severity <level>` | `strict` | `strict` or `lenient`. With `lenient`, a schema pattern that does not compile is reported as a warning rather than a failure. |
 | `--max-generated <n>` | `200` | The most documents the smoke layer generates for one extension. |
 | `--keep-generated` | Off | Leave the generated documents in `tests/generated/` to inspect them. |
@@ -437,6 +438,7 @@ It needs `contents: read` and nothing else.
 | Input | Type | Default | Description |
 | --- | --- | --- | --- |
 | `quarto-channels` | string | `'["release"]'` | A JSON array of Quarto channels, each run as its own job. |
+| `shards` | number | `1` | The number of parallel jobs that share the test documents, from 1 to 8, for each Quarto channel. See "Shards". |
 | `node-version` | string | `""` | The Node.js version to set up for a check command. Empty means no Node.js setup. |
 | `playwright-browsers` | string | `""` | The Playwright browsers to install for a check command, such as `chromium`. Empty means no install. It needs `node-version`, and the action fails without it. |
 | `apt-packages` | string | `""` | The apt packages to install before the tests, separated by spaces or new lines, such as `poppler-utils`. Empty means no install. |
@@ -461,6 +463,44 @@ Before that release, setting `q2-channels` fails the `test-q2` job.
 The companion workflow `.github/workflows/extension-test-issue.yml` opens or updates a single issue naming the failed cases.
 It takes no input.
 Call it as a second job of the same run, and grant `issues: write` to that job alone.
+
+### Shards
+
+A shard is one of several parallel jobs that share the test documents.
+If the render layer takes most of the time of your run, set `shards` to split it.
+For example, `shards: 4` runs four jobs for each Quarto channel.
+
+The runner selects the shard of a document from its path.
+Each document runs in one shard only, and a directory with its own `_quarto.yml` stays whole.
+The conformance, unit and smoke layers run in the first shard only.
+Every shard contains the full repository, so documents can share files across directories.
+If a shard after the first has no document, it reports one skip with the reason `empty-shard`.
+
+Each shard installs Quarto and the other tools again, so more shards use more runner minutes in total.
+The split is not exact, because the runner does not know how long a document takes.
+
+If `shards` is more than 1, the names change:
+
+| Item | One shard | Shard 2 of 4 |
+| --- | --- | --- |
+| Job | `Test (release)` | `Test (release, shard 2/4)` |
+| Artefact | `extension-test-release` | `extension-test-release-shard-2-of-4` |
+
+: Names of the jobs and the artefacts. {.striped .hover tbl-colwidths="[20,35,45]"}
+
+If a branch rule requires the `Test (release)` check, change the rule when you change `shards`.
+The issue workflow reads the artefacts of all the shards.
+The `test-q2` job is not split.
+
+`shards` takes effect from version 0.8.0, in the workflow and in the runner under `tests/_extensions/`.
+Update both.
+An older runner stops with ``unknown option `--shard` ``.
+
+To run one shard on your computer, use `--shard`:
+
+```bash
+quarto pandoc lua tests/_extensions/*/extension-test/run.lua --shard 2/4
+```
 
 ## Running on q2
 

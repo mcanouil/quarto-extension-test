@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- feat: Split the test documents across parallel jobs with `shards` in the reusable workflow, `shard` in the action, and `--shard` in the runner. The default is one job, as before.
+
 ## 0.7.1 (2026-12-05)
 
 - fix: Do not scan binary outputs, such as PDF, for shortcode text. Their compressed bytes can match by chance, which failed a Typst case whose document had no shortcode.

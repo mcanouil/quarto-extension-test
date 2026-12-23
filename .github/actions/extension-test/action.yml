@@ -14,6 +14,10 @@ inputs:
     description: "Further options passed to the runner."
     required: false
     default: ""
+  shard:
+    description: "The share of the test documents to run, as `<index>/<count>`, for example `2/4`. Empty runs every document."
+    required: false
+    default: ""
   results:
     description: >-
       Path the runner writes the result JSON to. The upload follows it: the
@@ -51,6 +55,7 @@ runs:
       env:
         QUARTO_CHANNEL: ${{ inputs.quarto }}
         RUNNER_GLOB: ${{ inputs.runner }}
+        SHARD: ${{ inputs.shard }}
         RESULTS: ${{ inputs.results }}
         NODE_VERSION: ${{ inputs.node-version }}
         PLAYWRIGHT_BROWSERS: ${{ inputs.playwright-browsers }}
@@ -65,6 +70,14 @@ runs:
             exit 1
             ;;
         esac
+        artefact="extension-test-${QUARTO_CHANNEL}"
+        if [[ -n "${SHARD}" ]]; then
+          if [[ ! "${SHARD}" =~ ^([1-9][0-9]{0,3})/([1-9][0-9]{0,3})$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+            printf 'Error: shard must be <index>/<count>, for example 2/4, not %s. For the reusable workflow, shards must be a whole number from 1 to 8.\n' "${SHARD}" >&2
+            exit 1
+          fi
+          artefact+="-shard-${SHARD/\//-of-}"
+        fi
         if [[ -n "${PLAYWRIGHT_BROWSERS}" && -z "${NODE_VERSION}" ]]; then
           printf 'Error: playwright-browsers needs node-version, because Playwright runs on Node.js.\n' >&2
           exit 1
@@ -102,6 +115,7 @@ runs:
         fi
         {
           printf 'path=%s\n' "${runners[0]}"
+          printf 'artefact=%s\n' "${artefact}"
           printf 'logs=%s\n' "${results_dir}/logs"
           printf 'output=%s\n' "${tests_dir}/_output"
           printf 'tests=%s\n' "${tests_dir}"
@@ -204,11 +218,16 @@ runs:
       env:
         RUNNER_PATH: ${{ steps.resolve.outputs.path }}
         RUNNER_ARGS: ${{ inputs.args }}
+        SHARD: ${{ inputs.shard }}
       run: |
         set -euo pipefail
+        shard_args=()
+        if [[ -n "${SHARD}" ]]; then
+          shard_args=(--shard "${SHARD}")
+        fi
         # Word splitting is deliberate: `args` is a command line, not one path.
         # shellcheck disable=SC2086
-        quarto pandoc lua "${RUNNER_PATH}" ${RUNNER_ARGS}
+        quarto pandoc lua "${RUNNER_PATH}" ${RUNNER_ARGS} "${shard_args[@]}"
 
     # Gated like the upload: when the inputs are refused or a setup step
     # fails, the tests never ran, so there is no run to summarise, and a
@@ -273,7 +292,7 @@ runs:
       if: ${{ always() && (steps.run.outcome == 'success' || steps.run.outcome == 'failure') }}
       uses: actions/upload-artifact@v7
       with:
-        name: extension-test-${{ inputs.quarto }}
+        name: ${{ steps.resolve.outputs.artefact }}
         path: |
           ${{ inputs.results }}
           ${{ steps.resolve.outputs.logs }}/**

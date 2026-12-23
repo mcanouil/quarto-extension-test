@@ -76,6 +76,17 @@ Both inputs take effect from version 0.3.0.
       quarto-tools: "verapdf"
 ```
 
+If the tests take too long in one job, set `shards` to share the test documents between parallel jobs, from 1 to 8.
+Each job sets up Quarto again, so the total runner time goes up a little.
+The input takes effect from version 0.8.0, and it needs the same version of the extension in `tests/_extensions/`.
+See [Shards](https://m.canouil.dev/quarto-extension-test/reference.html#shards).
+
+```yaml
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main
+    with:
+      shards: 4
+```
+
 To run the test documents on q2 as well, set `q2-channels`.
 Only the documents that q2 can judge go to q2.
 The input takes effect from version 0.2.0.
