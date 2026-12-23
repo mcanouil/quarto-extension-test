@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 (2026-12-23)
+
 - feat: Split the test documents across parallel jobs with `shards` in the reusable workflow, `shard` in the action, and `--shard` in the runner. The default is one job, as before.
 
 ## 0.7.1 (2026-12-05)
