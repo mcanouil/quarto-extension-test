@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- feat: Ship shared helpers for check hooks in `checks/`, with TAP results, PDF and accessibility checks, a ready `axe.sh` hook, and a slide probe for Reveal.js decks.
+
 ## 0.8.0 (2026-12-23)
 
 - feat: Split the test documents across parallel jobs with `shards` in the reusable workflow, `shard` in the action, and `--shard` in the runner. The default is one job, as before.
