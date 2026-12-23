@@ -113,6 +113,39 @@ To have a failing run open or update one issue in your repository, add a second 
 
 The permission is granted on that job alone. A repository that does not want the issue omits the job and grants nothing.
 
+## Shared check helpers
+
+A check hook is the script that a test document runs with `check:`.
+The extension ships shell functions for such scripts in `checks/`, so each repository does not keep its own copy.
+Source `checks/lib.sh` from a hook in your `tests/_checks/` directory, after `set -euo pipefail`, and replace `<owner>` with the name of your folder in `tests/_extensions/`:
+
+```bash
+source "$(dirname "${BASH_SOURCE[0]}")/../_extensions/<owner>/extension-test/checks/lib.sh"
+
+[ "${format}" = html ] || skip_format my-hook.sh
+expect "html-title" "a title in the page" has "${output}" "<title>"
+tap_done
+```
+
+`lib.sh` sets `format` (`html`, `revealjs`, or `typst`) and `output`, the path of the rendered file.
+It gives these functions:
+
+- TAP results: `tap_ok`, `tap_not_ok`, `expect`, `tap_done`, and `skip_format`.
+- Files and tools: `need`, `has`, and `lacks`.
+- PDF: `pdf_text`, `pdf_alt_texts`, `find_verapdf`, and `verapdf_ua1`.
+- Browser and accessibility: `find_browser`, `axe_scan`, `axe_clean`, and `probe_slides`.
+
+`checks/axe.sh` is a complete hook that runs axe-core on an HTML output:
+
+```yaml
+check: bash _extensions/<owner>/extension-test/checks/axe.sh
+```
+
+`probe_slides <deck.html> <probe.js> [slide id ...]` opens a copy of a Reveal.js deck in a headless browser and prints what your probe script writes.
+The probe reads the slide ids from `window.DECK_PROBE_SLIDES`, and writes its result in `<pre id="deck-probe">`.
+Run `find_browser` first.
+This function needs `node` and a Chromium-based browser.
+
 ## Documentation
 
 The full documentation lives at <https://m.canouil.dev/quarto-extension-test/>: the `_quarto.tests` front matter, what each layer checks, and the result format.

@@ -2768,6 +2768,69 @@ do
     'two runs of the failing fixture produce identical cases and messages')
 end
 
+io.stdout:write('# check helpers\n')
+
+do
+  local helpers = util.shell_quote(FIXTURES .. '/check-helpers/helpers.sh')
+
+  --- Run a helper of checks/lib.sh, and return its exit code and output.
+  local function helper(command, env)
+    return util.capture(string.format('%sbash %s %s', env or '', helpers, command))
+  end
+
+  local code, out = util.capture('bash ' .. util.shell_quote(FIXTURES .. '/check-helpers/tap.sh'))
+  equal(out, 'ok 1 - passes\nnot ok 2 - fails\n# expected a command that fails\n1..2\n',
+    'expect and tap_done print TAP')
+  equal(code, 1, 'tap_done fails when a check failed')
+
+  code, out = helper('skip_format probe.sh', 'EXTENSION_TEST_FORMAT=mcanouil-typst ')
+  equal(code, 77, 'skip_format exits with the skip code')
+  equal(out, '# probe.sh does not apply to the typst format\n',
+    'the format drops the extension prefix')
+
+  code, out = helper('need no-such-command-8f2c1e')
+  equal(out, 'Bail out! no-such-command-8f2c1e is not installed\n', 'need names the missing command')
+  equal(code, 1, 'need stops the hook')
+
+  -- Written here because .gitignore excludes HTML files. The closing tag in
+  -- the script is text, not the end of the page.
+  local deck_path = here .. 'tests/_results/deck.html'
+  util.write_file(deck_path, table.concat({
+    '<!doctype html>', '<html lang="en">',
+    '<head><meta charset="utf-8"><title>Probe target</title></head>',
+    '<body>', '<script>var notes = "<body></body>";</script>', '</body>', '</html>', '',
+  }, '\n'))
+  local text_path = util.shell_quote(deck_path)
+
+  -- A Quarto that fails every command stands for one with no `quarto call axe`.
+  local stub = here .. 'tests/_results/stub/quarto'
+  util.write_file(stub, '#!/bin/sh\nexit 1\n')
+  util.capture('chmod +x ' .. util.shell_quote(stub))
+  code, out = helper('axe_clean', 'PATH="$PWD/tests/_results/stub:$PATH" EXTENSION_TEST_OUTPUT=' .. text_path .. ' ')
+  check(out:find('Bail out! this Quarto has no "quarto call axe"', 1, true) ~= nil and code == 1,
+    'axe_clean bails out on a Quarto with no axe', out)
+  equal(helper('has ' .. text_path .. " 'Probe target'"), 0, 'has finds a fixed string')
+  equal(helper('lacks ' .. text_path .. " 'Probe target'"), 1, 'lacks refuses a string that is there')
+
+  local pdf = 'tests/_results/alt.pdf'
+  util.write_file(here .. pdf, '%PDF-1.7\n<< /Alt (A grey rectangle.) >>\n<< /Alt <FEFF00E9> >>\n')
+  code, out = helper('pdf_alt_texts ' .. util.shell_quote(here .. pdf))
+  equal(out, 'A grey rectangle.\n\195\169\n', 'pdf_alt_texts reads literal and UTF-16 texts')
+
+  local ready = util.capture('command -v node') == 0 and helper('find_browser') == 0
+  if ready then
+    local probe = util.shell_quote(FIXTURES .. '/check-helpers/probe.js')
+    code, out = helper('probe_slides ' .. text_path .. ' ' .. probe .. " title 'last slide'",
+      'PROBE_QUERY=?print-pdf PROBE_WINDOW=800,900 ')
+    equal(out, 'title last slide ?print-pdf 800\n',
+      'probe_slides prints what the probe writes, for the slides, query and window')
+    check(not util.read_file(here .. 'tests/_results/deck-probe.html'),
+      'probe_slides removes its copy of the deck')
+  else
+    io.stdout:write('skip probe_slides: it needs node and a Chromium-based browser\n')
+  end
+end
+
 io.stdout:write('# version\n')
 
 do
