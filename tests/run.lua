@@ -2646,6 +2646,64 @@ do
   check(code == 2 and stderr:find('3/2', 1, true) ~= nil, 'an index above the count is refused', stderr)
 end
 
+io.stdout:write('# pool\n')
+
+do
+  local pool = require('pool')
+  local dir = util.join(here, 'tests/_results/pool')
+  util.remove_tree(dir)
+
+  local commands = { 'sleep 1; echo first', 'echo "a b\'c" >&2; exit 3', 'kill -9 $$' }
+  for _, jobs in ipairs({ 1, 4 }) do
+    local results = pool.run(commands, jobs, dir)
+    equal(util.trim(results[1].output), 'first', 'results keep the order of the commands, jobs ' .. jobs)
+    equal(results[2].code, 3, 'the exit code is kept, jobs ' .. jobs)
+    equal(util.trim(results[2].output), "a b'c", 'standard error is kept and quotes survive, jobs ' .. jobs)
+    check(results[3].code ~= 0, 'a killed job is not a success, jobs ' .. jobs)
+    equal(results[3].code, 137, 'a killed job has the same code for any number of jobs, jobs ' .. jobs)
+    check(results[1].elapsed >= 0 and math.type(results[1].elapsed) == 'integer',
+      'the elapsed time is in whole seconds, jobs ' .. jobs)
+
+    equal(pool.run({ 'exit 0' }, jobs, dir .. '/with space')[1].code, 0,
+      'a job directory with a space works, jobs ' .. jobs)
+
+    local endings = pool.run({ 'echo a # note', 'echo b;', 'echo c \\', '(echo d)', '' }, jobs, dir)
+    local seen = {}
+    for index, result in ipairs(endings) do
+      seen[index] = result.code .. ' ' .. util.trim(result.output)
+    end
+    equal(table.concat(seen, '|'), '0 a|0 b|0 c|0 d|0 ', 'any command text runs as written, jobs ' .. jobs)
+  end
+
+  local later = pool.run({ 'kill -9 $$', 'echo a', 'echo b', 'echo c', 'echo d' }, 2, dir)
+  local seen = {}
+  for index, result in ipairs(later) do
+    seen[index] = result.code .. (index > 1 and ' ' .. util.trim(result.output) or '')
+  end
+  equal(table.concat(seen, '|'), '137|0 a|0 b|0 c|0 d', 'a killed job does not stop the later ones')
+
+  -- Each job waits for the file of the other, so both pass only when they run
+  -- at the same time.
+  local function meet(mine, other)
+    return string.format(': > %s; n=0; while [ ! -e %s ]; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.1; done',
+      util.shell_quote(util.join(dir, mine)), util.shell_quote(util.join(dir, other)))
+  end
+  local together = pool.run({ meet('left', 'right'), meet('right', 'left') }, 2, dir)
+  check(together[1].code == 0 and together[2].code == 0, 'two jobs run at the same time')
+  os.remove(util.join(dir, 'left'))
+  os.remove(util.join(dir, 'right'))
+
+  -- A status left by an earlier run must not stand in for the one this job
+  -- does not write.
+  util.write_file(util.join(dir, 'job-1.status'), '0 0\n')
+  local silent = pool.run({ 'echo partial; kill -9 $PPID' }, 4, dir)[1]
+  equal(silent.code, 1, 'a job that writes no status fails')
+  equal(silent.output, 'partial\nthe render job wrote no status', 'a job that writes no status says so')
+
+  equal(table.concat(util.list_dir(dir), ' '), 'with space', 'the job files are removed')
+  equal(#util.list_dir(dir .. '/with space'), 0, 'the job files are removed from a directory with a space')
+end
+
 io.stdout:write('# filter\n')
 
 do
