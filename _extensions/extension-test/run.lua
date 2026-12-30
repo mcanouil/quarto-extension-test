@@ -449,6 +449,9 @@ local function main(argv)
     if options.shard then
       io.write(string.format('shard:    %d/%d\n', options.shard.index, options.shard.count))
     end
+    if options.filter then
+      io.write('filter:   ', options.filter, '\n')
+    end
     for _, ext in ipairs(conformance.discover(options.root)) do
       io.write('extension: ', ext.name, '\n')
     end

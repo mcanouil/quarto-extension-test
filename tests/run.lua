@@ -2680,6 +2680,9 @@ do
   local none, output = run_fixture('warnings', "--filter 'nothing-*'")
   check(none == nil and output:find('no document matches `--filter nothing-*`', 1, true) ~= nil,
     'a filter that matches nothing writes no result', output)
+  equal(run_stage('warnings', "--filter 'nothing-*'"), 2, 'a filter that matches nothing exits 2')
+  local _, listed = run_stage('warnings', '--list --filter count-matched')
+  check(listed:find('filter:   count-matched\n', 1, true) ~= nil, '`--list` prints the filter', listed)
 
   for _, refused in ipairs({
     { '--filter x --shard 1/2', '`--filter` cannot be used with `--shard`' },
