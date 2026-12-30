@@ -2646,6 +2646,53 @@ do
   check(code == 2 and stderr:find('3/2', 1, true) ~= nil, 'an index above the count is refused', stderr)
 end
 
+io.stdout:write('# filter\n')
+
+do
+  local render = require('render')
+  local docs = { { relative = 'deck/chrome-gold.qmd' }, { relative = 'deck/plain.qmd' }, { relative = 'book' } }
+  equal(#render.filter(docs, 'deck/chrome-*'), 1, 'filter matches a glob')
+  equal(#render.filter(docs, 'tests/deck/chrome-gold.qmd'), 1, 'filter accepts the folder and the suffix')
+  equal(#render.filter(docs, 'deck/*'), 2, 'star matches every document of a folder')
+  equal(#render.filter(docs, 'deck/plai?'), 1, 'a question mark matches one character')
+  equal(#render.filter(docs, 'book'), 1, 'filter matches a project folder')
+  equal(#render.filter(docs, 'deck'), 0, 'filter is anchored')
+  equal(#render.filter(docs, 'deck.plain'), 0, 'a dot is literal')
+end
+
+do
+  local results = run_fixture('warnings', '--filter count-matched')
+  local others = {}
+  for _, case in ipairs((results or {}).cases or {}) do
+    if case.id ~= 'render/count-matched/html' then
+      others[#others + 1] = case.id
+    end
+  end
+  equal(outcome(results, 'render/count-matched/html'), 'pass nil', '`--filter` runs the render cases of the document')
+  check(#others == 0, '`--filter` runs no other case', table.concat(others, ', '))
+  equal(table.concat((results or {}).layer_order or {}, ' '), 'render', '`--filter` runs the render layer only')
+
+  local keys = run_fixture('project-tests-keys', '--filter document')
+  check(find_case(keys, 'render/document') ~= nil and find_case(keys, 'render/_config') == nil,
+    '`--filter` skips the project check')
+
+  os.remove(util.join(FIXTURES, 'warnings', '_t', 'results.json'))
+  local none, output = run_fixture('warnings', "--filter 'nothing-*'")
+  check(none == nil and output:find('no document matches `--filter nothing-*`', 1, true) ~= nil,
+    'a filter that matches nothing writes no result', output)
+
+  for _, refused in ipairs({
+    { '--filter x --shard 1/2', '`--filter` cannot be used with `--shard`' },
+    { '--filter x --stage', '`--filter` cannot be used with `--stage` or `--unstage`' },
+    { '--filter x --unstage', '`--filter` cannot be used with `--stage` or `--unstage`' },
+    { '--filter x --layer unit', '`--filter` runs the render layer only' },
+    { '--filter x --filter y', '`--filter` can be given once only' },
+  }) do
+    local code, _, stderr = run_stage('clean', refused[1])
+    check(code == 2 and stderr:find(refused[2], 1, true) ~= nil, string.format('`%s` is refused', refused[1]), stderr)
+  end
+end
+
 io.stdout:write('# document options\n')
 
 do
