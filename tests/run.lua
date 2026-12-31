@@ -2077,6 +2077,8 @@ do
     'the Typst entries carry their ids')
   check(not util.exists(util.join(FIXTURES, 'assertions', '_t', 'assert-pass.typ')),
     'no kept Typst file stays behind')
+  check(not util.exists(util.join(FIXTURES, 'assertions', '_t', 'assert-fail.typ')),
+    'a kept Typst file is removed when its case fails')
   check(not util.exists(util.join(FIXTURES, 'assertions', '_t', 'keep-typ-only.typ')),
     'a kept Typst file is removed even when no assertion reads it')
   local under_html = find_case(results, 'render/typst-under-html/html')
@@ -2644,6 +2646,345 @@ do
   check(code == 2 and stderr:find('`--shard` cannot be used', 1, true) ~= nil, '`--shard` with `--stage` is refused', stderr)
   code, _, stderr = run_stage('clean', '--shard 3/2')
   check(code == 2 and stderr:find('3/2', 1, true) ~= nil, 'an index above the count is refused', stderr)
+end
+
+io.stdout:write('# pool\n')
+
+do
+  local pool = require('pool')
+  local dir = util.join(here, 'tests/_results/pool')
+  util.remove_tree(dir)
+
+  local commands = { 'sleep 1; echo first', 'echo "a b\'c" >&2; exit 3', 'kill -9 $$' }
+  for _, jobs in ipairs({ 1, 4 }) do
+    local results = pool.run(commands, jobs, dir)
+    equal(util.trim(results[1].output), 'first', 'results keep the order of the commands, jobs ' .. jobs)
+    equal(results[2].code, 3, 'the exit code is kept, jobs ' .. jobs)
+    equal(util.trim(results[2].output), "a b'c", 'standard error is kept and quotes survive, jobs ' .. jobs)
+    check(results[3].code ~= 0, 'a killed job is not a success, jobs ' .. jobs)
+    equal(results[3].code, 137, 'a killed job has the same code for any number of jobs, jobs ' .. jobs)
+    check(results[1].elapsed >= 0 and math.type(results[1].elapsed) == 'integer',
+      'the elapsed time is in whole seconds, jobs ' .. jobs)
+
+    equal(pool.run({ 'exit 0' }, jobs, dir .. '/with space')[1].code, 0,
+      'a job directory with a space works, jobs ' .. jobs)
+
+    local endings = pool.run({ 'echo a # note', 'echo b;', '(echo d)', '' }, jobs, dir)
+    local seen = {}
+    for index, result in ipairs(endings) do
+      seen[index] = result.code .. ' ' .. util.trim(result.output)
+    end
+    equal(table.concat(seen, '|'), '0 a|0 b|0 d|0 ', 'any command text runs as written, jobs ' .. jobs)
+
+    -- dash prints the trailing backslash and bash drops it.
+    local open = pool.run({ 'echo c \\' }, jobs, dir)[1]
+    check(open.code == 0 and open.output:sub(1, 1) == 'c',
+      'a trailing backslash does not reach the wrapper, jobs ' .. jobs, open.code .. ' ' .. open.output)
+  end
+
+  local later = pool.run({ 'kill -9 $$', 'echo a', 'echo b', 'echo c', 'echo d' }, 2, dir)
+  local seen = {}
+  for index, result in ipairs(later) do
+    seen[index] = result.code .. (index > 1 and ' ' .. util.trim(result.output) or '')
+  end
+  equal(table.concat(seen, '|'), '137|0 a|0 b|0 c|0 d', 'a killed job does not stop the later ones')
+
+  -- Each job waits for the file of the other, so both pass only when they run
+  -- at the same time.
+  local function meet(mine, other)
+    return string.format(': > %s; n=0; while [ ! -e %s ]; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.1; done',
+      util.shell_quote(util.join(dir, mine)), util.shell_quote(util.join(dir, other)))
+  end
+  local together = pool.run({ meet('left', 'right'), meet('right', 'left') }, 2, dir)
+  check(together[1].code == 0 and together[2].code == 0, 'two jobs run at the same time')
+  os.remove(util.join(dir, 'left'))
+  os.remove(util.join(dir, 'right'))
+
+  -- A status left by an earlier run must not stand in for the one this job
+  -- does not write.
+  util.write_file(util.join(dir, 'job-1.status'), '0 0\n')
+  local silent = pool.run({ 'echo partial; kill -9 $PPID' }, 4, dir)[1]
+  equal(silent.code, 1, 'a job that writes no status fails')
+  check(silent.output:find('partial\nthe render job wrote no status\nxargs exited ', 1, true) == 1,
+    'a job that writes no status says so', silent.output)
+
+  -- A regular file where the job directory should be.
+  local blocked = util.join(dir, 'blocked')
+  util.write_file(blocked, '')
+  for index, result in ipairs(pool.run({ 'exit 0', 'exit 0' }, 2, blocked)) do
+    equal(result.code, 1, 'a job that cannot be written fails, job ' .. index)
+    check(result.output:find('the render job wrote no status', 1, true) == 1
+      and result.output:find(util.join(blocked, 'job-' .. index .. '.sh'), 1, true) ~= nil,
+      'a job that cannot be written says why, job ' .. index, result.output)
+    check(result.output:find(util.join(blocked, 'jobs.list'), 1, true) ~= nil
+      and result.output:find('xargs exited ', 1, true) ~= nil,
+      'the list and `xargs` failures are reported, job ' .. index, result.output)
+  end
+  os.remove(blocked)
+
+  equal(table.concat(util.list_dir(dir), ' '), 'with space', 'the job files are removed')
+  equal(#util.list_dir(dir .. '/with space'), 0, 'the job files are removed from a directory with a space')
+end
+
+io.stdout:write('# jobs\n')
+
+do
+  local render = require('render')
+  local plans = {
+    { round = 1, format = 'typst', outputs = { '/t/a.pdf' } },
+    { round = 1, format = 'html', outputs = { '/t/b.html' } },
+    { round = 2, format = 'html', outputs = { '/t/a.html' } },
+  }
+  equal(#render.batches(plans, 1), 3, 'one job gives one case per batch, in order')
+  equal(render.batches(plans, 1)[1][1], plans[1], 'one job starts with the first case, whatever its format')
+  local parallel = render.batches(plans, 4)
+  equal(parallel[1][1].format, 'html', 'the first HTML render runs alone')
+  equal(#parallel[1], 1, 'the warm-up batch holds one case')
+  equal(#parallel, 3, 'then one batch per round')
+
+  --- The batches as the names of their plans, `a b|c`.
+  local function shape(named, jobs)
+    local batches = {}
+    for _, batch in ipairs(render.batches(named, jobs)) do
+      local names = {}
+      for _, planned in ipairs(batch) do
+        names[#names + 1] = planned.name
+      end
+      batches[#batches + 1] = table.concat(names, ' ')
+    end
+    return table.concat(batches, '|')
+  end
+  equal(shape({
+    { name = 'a', round = 1, format = 'typst', outputs = { '/t/shared.pdf', '/t/_output/shared.pdf' } },
+    { name = 'b', round = 1, format = 'typst', outputs = { '/t/b.pdf' } },
+    { name = 'c', round = 1, format = 'typst', outputs = { '/t/c.pdf', '/t/_output/Shared.pdf' } },
+    { name = 'd', round = 1, format = 'typst', outputs = { '/t/shared.pdf' } },
+    { name = 'e', round = 2, format = 'docx', outputs = { '/t/shared.pdf' } },
+  }, 4), 'a b|c|d|e', 'a case that writes the output of an earlier one of its round waits for that round')
+  equal(shape({
+    { name = 'a', round = 1, format = 'docx', outputs = { '/t/a.docx', '/t/_output/a.docx', '/t/_output/a.docx' } },
+    { name = 'b', round = 1, format = 'docx', outputs = { '/t/b.docx', '/t/_output/b.docx', '/t/_output/b.docx' } },
+  }, 4), 'a b', 'a case that names one output twice does not wait for itself')
+  equal(shape({
+    { name = 'a', round = 1, format = 'docx', outputs = {} },
+    { name = 'b', round = 2, format = 'acme-revealjs', outputs = {} },
+    { name = 'c', round = 1, format = 'dashboard', outputs = {} },
+  }, 2), 'b|a c', 'an extension format warms the cache up too, and cases with no known output share a batch')
+  equal(shape({}, 4), '', 'no case gives no batch')
+end
+
+do
+  local render = require('render')
+  local pool = require('pool')
+  local scratch = util.absolute(util.join(here, 'tests/_results/run-batch'))
+  util.remove_tree(scratch)
+  local RETRIED = 'the render ran again, because the Quarto cache was locked'
+
+  --- A plan for a document that sits in the scratch directory.
+  local function planned_for(name, format, policy, exhaustive)
+    return render.plan({
+      tests = scratch,
+      log_dir = scratch,
+      settings = { timeout = 300 },
+      exhaustive = exhaustive,
+      document = { relative = name .. '.qmd', absolute = util.join(scratch, name .. '.qmd'), origin = 'tests' },
+      inspected = util.join(scratch, name .. '.qmd'),
+      layer = 'render',
+      output_files = {},
+    }, { name = format, policy = policy, assertions = {} })
+  end
+
+  --- What a render that works leaves behind.
+  local function rendered(planned)
+    util.write_file(planned.log_path, '{"msg":"Output created","levelName":"INFO"}\n')
+    util.write_file(planned.outputs[1], 'fine')
+    return { code = 0, output = '', elapsed = 0 }
+  end
+  local locked = { code = 1, output = 'ERROR: database is locked (Quarto cache: sass.kv)', elapsed = 0 }
+
+  for _, rule in ipairs({ { 'noErrorsOrWarnings', false }, { 'noErrors', true } }) do
+    local first, second = planned_for('first', 'html', rule[1], rule[2]), planned_for('second', 'html', rule[1], rule[2])
+    local calls = {}
+    local cases = render.run_batch({ first, second }, 4, function(commands, jobs)
+      calls[#calls + 1] = { commands = commands, jobs = jobs }
+      if #calls == 1 then
+        return { rendered(first), locked }
+      end
+      return { rendered(second) }
+    end)
+    equal(#calls, 2, 'a locked render runs again once, ' .. rule[1])
+    equal(#calls[2].commands, 1, 'only the locked render runs again, ' .. rule[1])
+    equal(calls[2].commands[1], calls[1].commands[2], 'the second run has the same command, ' .. rule[1])
+    equal(calls[2].jobs, 1, 'the second run is alone, ' .. rule[1])
+    equal(cases[1].status .. ' ' .. table.concat(cases[1].diagnostics.warnings, '|'), 'pass ',
+      'the other case of the batch gets no warning, ' .. rule[1])
+    equal(cases[2].status .. ' ' .. table.concat(cases[2].diagnostics.warnings, '|'), 'pass ' .. RETRIED,
+      'the case that ran again passes with a warning, ' .. rule[1])
+  end
+
+  local count = 0
+  local function always_locked(commands)
+    count = count + 1
+    local results = {}
+    for index in ipairs(commands) do
+      results[index] = locked
+    end
+    return results
+  end
+  local twice = render.run_batch({ planned_for('first', 'html', 'noErrors') }, 4, always_locked)[1]
+  equal(count .. ' ' .. twice.status .. ' ' .. twice.failure.reason, '2 fail exit 1',
+    'a render that is locked again fails, and does not run a third time')
+  equal(table.concat(twice.diagnostics.warnings, '|'), RETRIED, 'a case that fails after its second run has the warning')
+  count = 0
+  local alone = render.run_batch({ planned_for('first', 'html', 'noErrors') }, 1, always_locked)[1]
+  equal(count .. ' ' .. alone.status .. ' ' .. #alone.diagnostics.warnings, '1 fail 0',
+    'one job does not run a locked render again')
+
+  -- A real render, reported as locked the first time, so it runs twice.
+  util.write_file(util.join(scratch, 'kept.qmd'), '---\ntitle: Kept\nformat:\n  typst:\n    keep-typ: true\n---\n\nText.\n')
+  local typ = util.join(scratch, 'kept.typ')
+  for _, handwritten in ipairs({ false, true }) do
+    local label = handwritten and 'with a hand-written .typ file' or 'with no .typ file'
+    if handwritten then
+      util.write_file(typ, 'mine\n')
+    end
+    local runs, seen = 0, nil
+    local case = render.run_batch({ planned_for('kept', 'typst', 'noErrorsOrWarnings') }, 4, function(commands, jobs, dir)
+      runs = runs + 1
+      if runs == 2 then
+        seen = util.exists(typ)
+      end
+      local results = pool.run(commands, jobs, dir)
+      if runs == 1 then
+        check(util.exists(typ), 'the first render keeps its .typ file, ' .. label, results[1].output)
+        results[1] = locked
+      end
+      return results
+    end)[1]
+    equal(runs .. ' ' .. case.status, '2 pass', 'a Typst case passes on its second run, ' .. label)
+    equal(seen, handwritten, 'the second render starts as the first one did, ' .. label)
+    equal(util.exists(typ), handwritten, 'only a hand-written .typ file stays, ' .. label)
+  end
+  util.remove_tree(scratch)
+end
+
+do
+  -- The order of the cases, with Quarto replaced: `inspect` and the pool are
+  -- the only two ways `render.execute` reaches it here.
+  local render = require('render')
+  local pool = require('pool')
+  local scratch = util.absolute(util.join(here, 'tests/_results/execute'))
+  util.remove_tree(scratch)
+
+  local infos = {
+    a = { formats = { 'html', 'typst' }, output_files = {}, tests = { run = { nope = true } } },
+    c = { formats = { 'typst', 'html' }, output_files = {}, tests = { run = { nada = true } } },
+    d = { formats = { 'html' }, output_files = {}, tests = { run = { skip = true } } },
+    e = { formats = { 'html' }, output_files = {}, tests = {} },
+    f = { formats = { 'html' }, output_files = {}, output_dir = '../outside', tests = {} },
+  }
+  --- Run `a` to `f`, where `b` cannot be inspected, `d` is skipped and the
+  --- target of `f` is refused. A render that runs exits with an error code.
+  local function execute(jobs, broken_render, broken_inspect)
+    local documents = {}
+    for _, name in ipairs({ 'a', 'b', 'c', 'd', 'e', 'f' }) do
+      documents[#documents + 1] = {
+        relative = name .. '.qmd', absolute = util.join(scratch, name .. '.qmd'), origin = 'tests',
+      }
+    end
+    local real_inspect, real_run, real_read = cli.inspect, pool.run, log.read
+    cli.inspect = function(path)
+      local name = pandoc.path.filename(path):gsub('%.qmd$', '')
+      if name == broken_inspect then
+        error('inspect raised', 0)
+      end
+      return infos[name], infos[name] == nil and 'no such document' or nil
+    end
+    pool.run = function(commands)
+      local results = {}
+      for index in ipairs(commands) do
+        results[index] = { code = 3, output = '', elapsed = 0 }
+      end
+      return results
+    end
+    log.read = function(path)
+      if broken_render and path:find(broken_render, 1, true) then
+        error('grading raised', 0)
+      end
+      return real_read(path)
+    end
+    local emitted = {}
+    local ok, err = pcall(render.execute, { tests = scratch, jobs = jobs }, documents, {}, 'render', function(case)
+      emitted[#emitted + 1] = string.format('%s %s %d', case.id:gsub('^render/', ''), case.failure.reason,
+        #case.diagnostics.warnings)
+    end)
+    cli.inspect, pool.run, log.read = real_inspect, real_run, real_read
+    return table.concat(emitted, '|'), ok, err
+  end
+
+  local all = 'a/html exit 3 1|a/typst exit 3 1|b inspect-failed 0|c/typst exit 3 1|c/html exit 3 1'
+    .. '|d skipped 0|e/html exit 3 0|f/html outside-tests 0'
+  for _, jobs in ipairs({ 1, 4 }) do
+    local emitted, ok, err = execute(jobs)
+    check(ok, 'the documents run, jobs ' .. jobs, err)
+    equal(emitted, all, 'every case comes out once in document and format order, with the warnings of its document, jobs '
+      .. jobs)
+
+    -- With 4 jobs, `e` shares its round with `c/typst` and `f`, and the
+    -- second formats of `a` and `c` come later.
+    emitted, ok, err = execute(jobs, 'e-html')
+    equal(tostring(ok) .. ' ' .. tostring(err), 'false grading raised', 'an error in a case is raised again, jobs ' .. jobs)
+    equal(emitted, jobs == 1
+      and 'a/html exit 3 1|a/typst exit 3 1|b inspect-failed 0|c/typst exit 3 1|c/html exit 3 1|d skipped 0'
+      or 'a/html exit 3 1|b inspect-failed 0|c/typst exit 3 1|d skipped 0|f/html outside-tests 0',
+      'the cases that are ready come out before the error, jobs ' .. jobs)
+
+    emitted, ok, err = execute(jobs, nil, 'c')
+    equal(tostring(ok) .. ' ' .. tostring(err), 'false inspect raised',
+      'an error in an inspection is raised again, jobs ' .. jobs)
+    equal(emitted, 'a/html exit 3 1|a/typst exit 3 1|b inspect-failed 0',
+      'the documents before the failed inspection are still rendered, jobs ' .. jobs)
+  end
+  util.remove_tree(scratch)
+end
+
+do
+  local jobs_tests = util.join(FIXTURES, 'jobs', '_t')
+  local listed = {}
+  for _, jobs in ipairs({ 1, 4 }) do
+    local results, output = run_fixture('jobs', '--jobs ' .. jobs)
+    local lines, renders, unexpected = {}, 0, {}
+    for _, case in ipairs((results or {}).cases or {}) do
+      lines[#lines + 1] = string.format('%s %s %s', case.id, case.status, tostring(case.failure and case.failure.reason))
+      if case.layer == 'render' then
+        renders = renders + 1
+      end
+      -- The other layers report a skip for what the fixture does not have.
+      if case.status == 'fail' or case.status == 'skip' and (case.layer == 'render' or case.layer == 'smoke') then
+        unexpected[#unexpected + 1] = lines[#lines] .. ' ' .. tostring(case.failure and case.failure.message)
+      end
+    end
+    listed[jobs] = table.concat(lines, '\n')
+    check(results ~= nil and #unexpected == 0, 'every case of the jobs fixture passes, jobs ' .. jobs,
+      results and table.concat(unexpected, '\n') or output)
+    equal(renders, 7, 'every format of the jobs fixture is a case, jobs ' .. jobs)
+    check(not util.exists(util.join(jobs_tests, 'typ.typ')) and not util.exists(util.join(jobs_tests, 'project', 'index.typ')),
+      'no .typ file stays behind, jobs ' .. jobs)
+  end
+  equal(listed[4], listed[1], 'the cases are the same, in the same order, with 1 and 4 jobs')
+
+  if util.timeout_command() then
+    equal(outcome(run_fixture('slow', '--jobs 4 --layer render'), 'render/document/html'), 'fail timeout',
+      'a render that exceeds its timeout fails with `timeout` with 4 jobs too')
+  else
+    io.stdout:write('skip a render that exceeds its timeout: neither timeout nor gtimeout is available\n')
+  end
+
+  for _, value in ipairs({ '0', 'x', '-1', '1.5' }) do
+    local code, _, stderr = run_stage('clean', '--jobs ' .. value)
+    check(code == 2 and stderr:find('--jobs needs a positive integer', 1, true) ~= nil,
+      string.format('`--jobs %s` is refused', value), stderr)
+  end
 end
 
 io.stdout:write('# filter\n')

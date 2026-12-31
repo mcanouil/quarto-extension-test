@@ -1,0 +1,7 @@
+project:
+  type: default
+  output-dir: _out
+
+format:
+  html: default
+  typst: default

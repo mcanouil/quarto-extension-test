@@ -1,0 +1,15 @@
+---
+title: One output name for two documents
+format: html
+output-file: shared
+_quarto:
+  tests:
+    html:
+      ensureFileRegexMatches:
+        - ["text of document a"]
+        - ["text of document b"]
+---
+
+This is the text of document a.
+
+{{< jobs world >}}

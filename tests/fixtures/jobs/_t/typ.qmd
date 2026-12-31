@@ -1,0 +1,13 @@
+---
+title: Kept Typst file
+format:
+  typst:
+    keep-typ: true
+_quarto:
+  tests:
+    typst:
+      ensureTypstFileRegexMatches:
+        - ["jobs-ok"]
+---
+
+{{< jobs world >}}

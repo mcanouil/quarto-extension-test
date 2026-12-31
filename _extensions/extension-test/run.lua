@@ -69,6 +69,7 @@ Options:
                         Only the first share runs the other layers.
   --filter <glob>       Run the render cases of the matching documents only.
                         `*` matches any run of characters and `?` matches one.
+  --jobs <n>            Render at most n documents at a time. Default: 1.
   --severity <level>    strict or lenient. Default: strict.
   --max-generated <n>   Cap generated documents per extension. Default: 200.
   --keep-generated      Leave the generated documents in place for inspection.
@@ -97,6 +98,7 @@ local function parse_args(argv)
     tap = '-',
     list = false,
     quiet = false,
+    jobs = 1,
     max_generated = 200,
     keep_generated = false,
   }
@@ -139,6 +141,12 @@ local function parse_args(argv)
         return nil, '`--filter` can be given once only'
       end
       options.filter = value()
+    elseif flag == '--jobs' then
+      local count = tonumber((value() or ''):match('^%d+$'))
+      if not count or count < 1 then
+        return nil, '--jobs needs a positive integer'
+      end
+      options.jobs = count
     elseif flag == '--severity' then
       local level = value()
       if level ~= 'strict' and level ~= 'lenient' then
