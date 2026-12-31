@@ -104,7 +104,7 @@ runs:
     # The runner writes only the absolute paths of the selected documents to
     # standard output, one for each line, and everything else to standard error.
     # The marked documents go to a file of their own. An installed runner can be
-    # older than this action, so the flag goes only to a runner that knows it.
+    # older than this action, so the flag goes only to a runner whose file names it.
     - name: Stage the extension
       id: stage
       shell: bash
@@ -116,9 +116,8 @@ runs:
         documents_file="${RUNNER_TEMP}/q2-documents.txt"
         marked_file="${RUNNER_TEMP}/q2-marked.txt"
         : > "${marked_file}"
-        usage="$(quarto pandoc lua "${RUNNER_PATH}" --help)"
         marked_flag=()
-        if [[ "${usage}" == *--q2-marked* ]]; then
+        if grep -q -- '--q2-marked' "${RUNNER_PATH}"; then
           marked_flag=(--q2-marked "${marked_file}")
         fi
         # Word splitting is deliberate: `args` is a command line, not one path.

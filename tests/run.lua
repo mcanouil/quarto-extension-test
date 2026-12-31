@@ -2415,6 +2415,9 @@ do
   util.remove_tree(generated)
 end
 
+-- The render of `q2-selection`, which the comparison with q2 reads again.
+local selection_results
+
 do
   local tests = util.absolute(util.join(FIXTURES, 'q2-selection', '_t'))
   local staged = util.join(tests, '_extensions', 'local', 'present', '_extension.yml')
@@ -2446,14 +2449,11 @@ do
   end
   check(stderr:find('_draft', 1, true) == nil, 'a document that discovery ignores is not reported')
 
-  local again_code, again = run_stage('q2-selection', '--stage')
-  check(again_code == 0 and again == stdout and not util.exists(util.join(tests, '_extensions', 'local', 'present', 'present')),
-    'a second --stage gives the same list and does not nest the staged copy')
-
   local marks = util.join(here .. 'tests/_results', 'q2-marked.txt')
   os.remove(marks)
-  local marked_code, marked_out = run_stage('q2-selection', '--stage --q2-marked ' .. util.shell_quote(marks))
-  equal(marked_code .. ' ' .. marked_out, '0 ' .. stdout, '--q2-marked leaves standard output as it is')
+  local again_code, again = run_stage('q2-selection', '--stage --q2-marked ' .. util.shell_quote(marks))
+  check(again_code == 0 and again == stdout and not util.exists(util.join(tests, '_extensions', 'local', 'present', 'present')),
+    'a second --stage with --q2-marked gives the same list and does not nest the staged copy')
   equal(util.read_file(marks),
     util.join(tests, 'marked-fails.qmd') .. '\tq2 cannot do this yet\n'
     .. util.join(tests, 'marked.qmd') .. '\ta stale mark, example/q2#1\n',
@@ -2461,7 +2461,8 @@ do
   equal(run_stage('q2-selection', '--q2-marked ' .. util.shell_quote(marks)), 2, '--q2-marked without --stage is refused')
   equal(run_stage('q2-selection', '--stage --q2-marked'), 2, '--q2-marked without a file is refused')
 
-  local rendered = run_fixture('q2-selection', '--layer render')
+  selection_results = run_fixture('q2-selection', '--layer render')
+  local rendered = selection_results
   equal(outcome(rendered, 'marked/html'), 'pass nil', 'the Quarto 1 render of a marked document still runs')
   equal(outcome(rendered, 'should-error/html'), 'pass nil', 'a shouldError document passes on Quarto 1')
   equal(outcome(rendered, 'excluded-empty-q2'), 'fail options-invalid', 'an empty q2 mark fails the document')
@@ -2542,7 +2543,7 @@ do
     for _, fixture in ipairs({ { name = 'q2-selection', count = 3 }, { name = 'q2-fail', count = 3 } }) do
       local name = fixture.name
       local tests = util.absolute(util.join(FIXTURES, name, '_t'))
-      local results = run_fixture(name, '--layer render')
+      local results = name == 'q2-selection' and selection_results or run_fixture(name, '--layer render')
       local stage_code, listed = run_stage(name, '--stage')
       local documents = util.lines(listed)
       check(stage_code == 0 and #documents == fixture.count,
