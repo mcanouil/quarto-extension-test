@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- feat: Test the minimum Quarto version of an extension with the `minimum` channel, which installs the version that `quarto-required` names.
-- feat: Warn when a workflow uses this repository at a reference that is not the tag of the installed runner.
-- fix: Raise the minimum Quarto version of the extension to 1.6.39.
+- feat: Test the minimum Quarto version of an extension with the `minimum` channel, which installs the version that `quarto-required` names. (#75)
+- feat: Warn when a workflow uses this repository at a reference that is not the tag of the installed runner. (#75)
+- fix: Raise the minimum Quarto version of the extension to 1.6.39. (#75)
 
 ## 0.10.0 (2026-12-31)
 
