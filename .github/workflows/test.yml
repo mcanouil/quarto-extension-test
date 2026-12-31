@@ -6,7 +6,7 @@ on:
     paths:
       - "_extensions/**"
       - "tests/**"
-      - ".github/actions/extension-test/action.yml"
+      - ".github/actions/extension-test/**"
       - ".github/actions/extension-test-q2/action.yml"
       - ".github/workflows/test.yml"
   push:
@@ -14,7 +14,7 @@ on:
     paths:
       - "_extensions/**"
       - "tests/**"
-      - ".github/actions/extension-test/action.yml"
+      - ".github/actions/extension-test/**"
       - ".github/actions/extension-test-q2/action.yml"
       - ".github/workflows/test.yml"
   workflow_dispatch:
@@ -200,3 +200,32 @@ jobs:
         run: |
           set -euo pipefail
           quarto pandoc lua tests/run.lua
+
+  # `quarto-required` of the framework is the oldest Quarto that the runner
+  # supports, so the runner is proved on it. The script reads the manifest
+  # under `_extensions/`, which here is the framework's own.
+  minimum:
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Run the action on the minimum Quarto
+        uses: ./.github/actions/extension-test
+        with:
+          quarto: "minimum"
+          runner: "_extensions/extension-test/run.lua"
+          args: "--root tests/fixtures/clean --tests tests/fixtures/clean/_t"
+          results: "tests/fixtures/clean/_t/_results/results.json"
+
+      - name: Expect the minimum Quarto to be installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="$(bash .github/actions/extension-test/minimum-version.sh .)"
+          installed="$(quarto --version)"
+          if [[ "${installed}" != "${expected}" ]]; then
+            printf 'Error: the minimum channel installed Quarto %s, not %s.\n' "${installed}" "${expected}" >&2
+            exit 1
+          fi

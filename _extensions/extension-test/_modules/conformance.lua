@@ -923,6 +923,61 @@ function M.load(root)
   return extensions
 end
 
+--- The version of the runner that a repository installed under its tests
+--- directory, or of the runner that runs when it installed none. The two
+--- differ when a pinned copy runs against a repository.
+--- @param options table {tests, extension_dir}
+--- @return string|nil
+local function runner_version(options)
+  local dirs = {}
+  if options.tests then
+    local base = util.join(options.tests, '_extensions')
+    for _, owner in ipairs(util.list_dir(base)) do
+      dirs[#dirs + 1] = util.join(base, owner, 'extension-test')
+    end
+  end
+  dirs[#dirs + 1] = options.extension_dir
+  for _, dir in ipairs(dirs) do
+    local text = util.read_file(util.join(dir, '_extension.yml'))
+    local version = text and ('\n' .. text):match('\nversion:%s*["\']?([^%s"\'#]+)')
+    if version then
+      return version
+    end
+  end
+  return nil
+end
+
+--- A workflow that calls the reusable workflow at another reference than the
+--- tag of the installed runner tests with a runner and an action that differ.
+--- @param options table {root, tests, extension_dir}
+--- @param emit function(case)
+function M.check_workflow_tag(options, emit)
+  local id = 'conformance/workflow-tag'
+  local version = runner_version(options)
+  local base = util.join(options.root, '.github', 'workflows')
+  local called, differ = false, {}
+  for _, name in ipairs(util.list_dir(base)) do
+    local text = (name:match('%.yml$') or name:match('%.yaml$')) and util.read_file(util.join(base, name))
+    -- The line must start with `uses`, so a comment does not count.
+    for ref in ('\n' .. (text or '')):gmatch(
+      '\n[ \t]*uses:[ \t]*["\']?mcanouil/quarto%-extension%-test/%.github/workflows/extension%-test%.yml@([^%s"\'#]+)') do
+      called = true
+      if ref ~= version then
+        differ[#differ + 1] = string.format('`.github/workflows/%s` calls `extension-test.yml@%s`', name, ref)
+      end
+    end
+  end
+
+  if not called then
+    emit(case(id, 'skip', 'no workflow calls `extension-test.yml`', 'conformance', 'no-caller'))
+  elseif #differ > 0 then
+    emit(advisory(id, string.format('%s, and the installed runner is %s; call the workflow at `@%s`',
+      table.concat(differ, '; '), tostring(version), tostring(version))))
+  else
+    emit(case(id, 'pass'))
+  end
+end
+
 --- Run the conformance layer over a repository.
 --- @param options table {root, tests, severity, extension_dir}
 --- @param emit function(case)
@@ -965,6 +1020,8 @@ function M.run(options, emit)
     M.check_strict_yaml(ext, emit)
     documents.check(ext, options.tests, emit)
   end
+
+  M.check_workflow_tag(options, emit)
 
   return extensions
 end

@@ -46,13 +46,44 @@ Call the reusable workflow. It needs `contents: read` and nothing else.
 
 ```yaml
 # .github/workflows/test.yml
+name: Test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["_extensions/**", "tests/**", ".github/workflows/test.yml"]
+  push:
+    branches: [main]
+    paths: ["_extensions/**", "tests/**", ".github/workflows/test.yml"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   test:
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main
+    if: ${{ github.event.pull_request.draft != true }}
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@0.11.0
+    with:
+      quarto-channels: ${{ github.event_name == 'push' && '["release", "minimum"]' || '["release"]' }}
+      q2-channels: '["release"]'
 ```
+
+The `release` channel runs on each pull request and on each push to `main`.
+The `minimum` channel installs the version that `quarto-required` names, and runs on a push to `main` only.
+When `quarto-required` is above the current release of Quarto, write `pre-release` in place of `release`.
+When the minimum is the version of that channel, leave `minimum` out, because it installs the same build twice.
+
+The `minimum` channel reads the `quarto-required` of each `_extensions/<name>/_extension.yml` at the root of the repository, and installs the highest one.
+It needs three parts, such as `>=1.9.38`, and the action fails for another form or a missing key.
+The runner needs Quarto 1.6.39 or newer.
+The channel takes effect from version 0.11.0.
+
+Write the tag of the runner in `tests/_extensions/` after `@`, and not `@main`.
+The conformance layer warns when the two differ.
 
 Pass `quarto-channels` to test more than one channel, for example `'["release", "pre-release"]'`.
 
@@ -62,7 +93,7 @@ Both inputs take effect from version 0.2.0.
 Before that release, the workflow ignores them.
 
 ```yaml
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@0.11.0
     with:
       node-version: "22"
       playwright-browsers: "chromium"
@@ -73,7 +104,7 @@ The workflow installs the apt packages before Quarto, and runs `quarto install` 
 Both inputs take effect from version 0.3.0.
 
 ```yaml
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@0.11.0
     with:
       apt-packages: "poppler-utils"
       quarto-tools: "verapdf"
@@ -85,7 +116,7 @@ The input takes effect from version 0.8.0, and it needs the same version of the 
 See [Shards](https://m.canouil.dev/quarto-extension-test/reference.html#shards).
 
 ```yaml
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@0.11.0
     with:
       shards: 4
 ```
@@ -97,7 +128,7 @@ Before that release, setting it fails the `test-q2` job.
 See [Running on q2](https://m.canouil.dev/quarto-extension-test/reference.html#running-on-q2).
 
 ```yaml
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@0.11.0
     with:
       q2-channels: '["release", "nightly"]'
 ```
@@ -111,7 +142,7 @@ To have a failing run open or update one issue in your repository, add a second 
     permissions:
       contents: read
       issues: write
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test-issue.yml@main
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test-issue.yml@0.11.0
 ```
 
 The permission is granted on that job alone. A repository that does not want the issue omits the job and grants nothing.

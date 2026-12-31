@@ -2881,6 +2881,117 @@ do
   end
 end
 
+io.stdout:write('# minimum version\n')
+
+do
+  local script = here .. '.github/actions/extension-test/minimum-version.sh'
+  local base = here .. 'tests/_results/minimum'
+
+  --- Run the script over a root that holds one manifest for each entry of
+  --- `required`. `false` writes a manifest with no `quarto-required`.
+  local function minimum(required)
+    util.remove_tree(base)
+    pandoc.system.make_directory(base, true)
+    for index, value in ipairs(required) do
+      local text = 'title: Demo\n'
+      if value then
+        text = text .. 'quarto-required: "' .. value .. '"\n'
+      end
+      util.write_file(string.format('%s/_extensions/e%d/_extension.yml', base, index), text)
+    end
+    local code, output = util.capture('bash ' .. util.shell_quote(script) .. ' ' .. util.shell_quote(base))
+    util.remove_tree(base)
+    return code, util.trim(output)
+  end
+
+  local code, output = minimum({ '>=1.9.38' })
+  equal(code .. ' ' .. output, '0 1.9.38', 'one extension gives its minimum')
+  code, output = minimum({ '>=1.9.38', '>=1.10.2' })
+  equal(code .. ' ' .. output, '0 1.10.2', 'two extensions give the higher minimum, compared as numbers')
+  code, output = minimum({ '>=1.10.2', '>=1.9.38' })
+  equal(code .. ' ' .. output, '0 1.10.2', 'the order of the extensions does not matter')
+
+  code, output = minimum({ '>=1.9.38', false })
+  check(code == 1 and output:find('e2/_extension.yml has no quarto-required', 1, true) ~= nil,
+    'a missing key is refused and names the manifest', output)
+  code, output = minimum({ '^1.9' })
+  check(code == 1 and output:find('quarto-required must be >=<version>', 1, true) ~= nil,
+    'a range that is not `>=` is refused', output)
+  code, output = minimum({})
+  check(code == 1 and output:find('no _extension.yml', 1, true) ~= nil, 'a root with no extension is refused', output)
+  code, output = minimum({ '>=1.9' })
+  check(code == 1 and output:find('quarto-required needs three parts, such as >=1.9.38', 1, true) ~= nil,
+    'a two-part version is refused, because no release has that name', output)
+end
+
+io.stdout:write('# workflow tag\n')
+
+do
+  local base = here .. 'tests/_results/workflow-tag'
+  local framework = here .. '_extensions/extension-test'
+  local current = tostring(schema._parse_yaml_text(util.read_file(framework .. '/_extension.yml')).version)
+
+  --- A caller of the reusable workflow at `ref`.
+  local function caller(ref)
+    return 'jobs:\n  test:\n    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@'
+      .. ref .. '\n'
+  end
+
+  --- Run the case over a repository that holds `files`.
+  local function tag_case(files)
+    util.remove_tree(base)
+    pandoc.system.make_directory(base, true)
+    for path, text in pairs(files) do
+      util.write_file(base .. '/' .. path, text)
+    end
+    local cases = {}
+    conformance.check_workflow_tag({ root = base, tests = base .. '/tests', extension_dir = framework },
+      function(entry) cases[#cases + 1] = entry end)
+    util.remove_tree(base)
+    local entry = cases[1] or {}
+    return #cases, entry, table.concat((entry.diagnostics or {}).warnings or {}, '|')
+  end
+
+  local count, entry, warning = tag_case({ ['.github/workflows/test.yml'] = caller('main') })
+  equal(count, 1, 'a repository gets one workflow tag case')
+  equal(entry.id, 'conformance/workflow-tag', 'the case has its id')
+  equal(entry.status, 'pass', 'a different reference is an advisory, not a failure')
+  check(warning:find('@main', 1, true) ~= nil and warning:find(current, 1, true) ~= nil,
+    'the advisory gives the reference and the version', warning)
+
+  count, entry, warning = tag_case({ ['.github/workflows/test.yaml'] = caller(current) })
+  equal(entry.status .. ' ' .. warning, 'pass ', 'the tag of the running version passes with no advisory')
+
+  local installed = 'tests/_extensions/mcanouil/extension-test/_extension.yml'
+  count, entry, warning = tag_case({
+    ['.github/workflows/test.yml'] = caller('1.2.3'),
+    [installed] = 'title: Extension Test\nversion: 1.2.3\n',
+  })
+  equal(entry.status .. ' ' .. warning, 'pass ', 'the installed runner gives the version, not the one that runs')
+
+  count, entry, warning = tag_case({
+    ['.github/workflows/a.yml'] = caller('1.2.3'),
+    ['.github/workflows/b.yml'] = caller('"1.0.0" # old'):gsub('uses: (%S+@)"', 'uses: "%1'),
+    [installed] = 'version: 1.2.3\n',
+  })
+  check(warning:find('b.yml', 1, true) ~= nil and warning:find('@1.0.0', 1, true) ~= nil
+    and warning:find('a.yml', 1, true) == nil, 'only the workflow that differs is named', warning)
+
+  count, entry = tag_case({
+    ['.github/workflows/test.yml'] = 'jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v7\n'
+      .. '    # uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main\n',
+  })
+  equal(entry.status .. ' ' .. tostring(entry.failure and entry.failure.reason), 'skip no-caller',
+    'a workflow that does not call the reusable workflow, or only in a comment, gives a skip')
+  count, entry = tag_case({})
+  equal(entry.status, 'skip', 'a repository with no workflow gives a skip')
+
+  local results = run_fixture('workflow-tag', '--layer conformance')
+  local wired = find_case(results, 'conformance/workflow-tag')
+  check(wired ~= nil and table.concat((wired.diagnostics or {}).warnings or {}, '|'):find('@main', 1, true) ~= nil,
+    'the conformance layer runs the workflow tag case')
+end
+
 io.stdout:write('# version\n')
 
 do
