@@ -7,7 +7,7 @@ on:
       - "_extensions/**"
       - "tests/**"
       - ".github/actions/extension-test/action.yml"
-      - ".github/actions/extension-test-q2/action.yml"
+      - ".github/actions/extension-test-q2/**"
       - ".github/workflows/test.yml"
   push:
     branches: [main]
@@ -15,7 +15,7 @@ on:
       - "_extensions/**"
       - "tests/**"
       - ".github/actions/extension-test/action.yml"
-      - ".github/actions/extension-test-q2/action.yml"
+      - ".github/actions/extension-test-q2/**"
       - ".github/workflows/test.yml"
   workflow_dispatch:
 
@@ -188,6 +188,8 @@ jobs:
 
       # The q2 action also leaves q2 and pandoc on PATH, so the unit tests
       # below run the same-verdict test instead of skipping it.
+      # The fixture holds a marked document that q2 passes, and one that q2
+      # fails. The first gives a notice, and the second must not fail the step.
       - name: Run the q2 action over its own fixture
         uses: ./.github/actions/extension-test-q2
         with:

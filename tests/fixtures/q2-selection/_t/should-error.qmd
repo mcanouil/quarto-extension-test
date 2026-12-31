@@ -1,0 +1,11 @@
+---
+title: A render that must fail
+format: html
+filters: [boom.lua]
+_quarto:
+  tests:
+    html:
+      shouldError: default
+---
+
+Text.

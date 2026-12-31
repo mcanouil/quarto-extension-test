@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- feat: Mark a test document that fails on q2 with `run.extension-test.q2`, so that it cannot fail the q2 job and gives a notice when it passes.
+- fix: Leave a test document that q2 cannot judge, such as one with `noErrors` only, out of the q2 run.
+
 ## 0.10.0 (2026-12-31)
 
 - feat: Run the render cases of chosen documents with `--filter`.

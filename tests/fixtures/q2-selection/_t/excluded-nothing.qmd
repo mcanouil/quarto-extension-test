@@ -1,0 +1,10 @@
+---
+title: A document with noErrors only
+format: html
+_quarto:
+  tests:
+    html:
+      noErrors: true
+---
+
+{{< present >}}

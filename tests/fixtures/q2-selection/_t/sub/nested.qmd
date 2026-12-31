@@ -4,6 +4,8 @@ format: html
 _quarto:
   tests:
     html:
+      ensureFileRegexMatches:
+        - ["here"]
 ---
 
 {{< present >}}

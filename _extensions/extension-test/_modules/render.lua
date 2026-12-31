@@ -185,8 +185,10 @@ end
 --- @param options table
 --- @param document table from `M.discover`
 --- @param descriptors table `run.extension-test` descriptors
+--- @param project_block any `_quarto.tests` of the tests project
 --- @return string|nil reason
-local function q2_reason(options, document, descriptors)
+--- @return boolean|nil marked whether the reason is the `q2` mark
+local function q2_reason(options, document, descriptors, project_block)
   if document.origin == 'demo' then
     return 'the demo document is outside the tests project'
   end
@@ -206,7 +208,12 @@ local function q2_reason(options, document, descriptors)
   if options_err then
     return '`run.extension-test` does not validate: ' .. options_err
   end
-  return vocabulary.q2_selection(spec, settings).reason
+  local mark_err = frontmatter.q2_problem(settings, project_block)
+  if mark_err then
+    return mark_err
+  end
+  local selection = vocabulary.q2_selection(spec, settings)
+  return selection.reason, selection.marked
 end
 
 --- Decide which discovered documents `q2 call test` can judge.
@@ -216,15 +223,17 @@ end
 --- `run` itself.
 --- @param options table
 --- @param descriptors table `run.extension-test` descriptors
---- @return table[] records {relative, absolute, included, reason}, in discovery order
+--- @return table[] records {relative, absolute, included, marked, reason}, in discovery order
 function M.q2_documents(options, descriptors)
   local records = {}
+  local project_block = cli.project_tests(options.tests)
   for _, document in ipairs(M.discover(options.root, options.tests)) do
-    local reason = q2_reason(options, document, descriptors)
+    local reason, marked = q2_reason(options, document, descriptors, project_block)
     records[#records + 1] = {
       relative = document.relative,
       absolute = document.absolute,
       included = reason == nil,
+      marked = marked,
       reason = reason,
     }
   end
@@ -882,6 +891,7 @@ function M.execute(options, documents, descriptors, layer, emit)
   -- behaviour.
   pcall(pandoc.system.make_directory, log_dir, true)
   local context = { tests = options.tests, log_dir = log_dir }
+  local project_block = cli.project_tests(options.tests)
 
   for _, document in ipairs(documents) do
     local base_id = layer .. '/' .. document.relative:gsub('%.qmd$', '')
@@ -938,6 +948,7 @@ function M.execute(options, documents, descriptors, layer, emit)
         goto continue
       end
       local settings, options_err = frontmatter.options(spec.run, descriptors, stem)
+      options_err = options_err or frontmatter.q2_problem(settings, project_block)
       if options_err then
         emit_document('fail', 'inspect', 'options-invalid', options_err, run_warnings)
         goto continue

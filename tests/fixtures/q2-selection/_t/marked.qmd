@@ -1,0 +1,14 @@
+---
+title: A marked document that q2 passes
+format: html
+_quarto:
+  tests:
+    run:
+      extension-test:
+        q2: "a stale mark, example/q2#1"
+    html:
+      ensureFileRegexMatches:
+        - ["here"]
+---
+
+{{< present >}}
