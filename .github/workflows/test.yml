@@ -204,8 +204,9 @@ jobs:
   # `quarto-required` of the framework is the oldest Quarto that the runner
   # supports, so the runner is proved on it. The script reads the manifest
   # under `_extensions/`, which here is the framework's own.
+  # On a push to main only, as the documented workflow of an extension does.
   minimum:
-    if: ${{ github.event.pull_request.draft != true }}
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

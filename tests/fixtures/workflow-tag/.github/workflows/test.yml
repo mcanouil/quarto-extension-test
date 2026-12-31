@@ -1,7 +1,0 @@
-name: Test
-
-on: push
-
-jobs:
-  test:
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main

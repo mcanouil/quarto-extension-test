@@ -12,22 +12,7 @@ fail() {
 }
 
 root="${1:-.}"
-highest=""
-
-# Whether the first version is above the second, part by part, as numbers.
-above() {
-  local -a first second
-  local index
-  IFS=. read -ra first <<<"$1"
-  IFS=. read -ra second <<<"$2"
-  for index in 0 1 2; do
-    if ((10#${first[index]} != 10#${second[index]})); then
-      ((10#${first[index]} > 10#${second[index]}))
-      return
-    fi
-  done
-  return 1
-}
+versions=()
 
 for manifest in "${root}"/_extensions/*/_extension.yml; do
   [[ -f "${manifest}" ]] || fail "no _extension.yml under ${root}/_extensions."
@@ -38,9 +23,7 @@ for manifest in "${root}"/_extensions/*/_extension.yml; do
   version="${BASH_REMATCH[1]}"
   [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
     fail "${manifest}: quarto-required needs three parts, such as >=1.9.38, not ${required}."
-  if [[ -z "${highest}" ]] || above "${version}" "${highest}"; then
-    highest="${version}"
-  fi
+  versions+=("${version}")
 done
 
-printf '%s\n' "${highest}"
+printf '%s\n' "${versions[@]}" | sort -V | tail -n 1

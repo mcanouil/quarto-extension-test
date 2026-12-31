@@ -5,7 +5,8 @@ inputs:
   quarto:
     description: >-
       Quarto channel: release, pre-release, or minimum, which is the highest
-      `quarto-required` of the manifests under `_extensions/`.
+      `quarto-required` of the manifests under `_extensions/` at the root of
+      the repository. A `--root` in `args` does not change which are read.
     required: false
     default: "release"
   runner:

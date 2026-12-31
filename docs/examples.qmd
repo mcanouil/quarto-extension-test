@@ -312,7 +312,7 @@ permissions:
 
 jobs:
   test:
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@0.11.0
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@<version>
     with:
       quarto-channels: '["release", "pre-release"]'
   issue:
@@ -321,9 +321,11 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test-issue.yml@0.11.0
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test-issue.yml@<version>
 ```
 
+Replace `<version>` with the version of the runner in `tests/_extensions/`, which must be a release.
+The conformance layer warns when the two differ.
 A failing pull request shows up on the pull request itself, so the issue is kept for the scheduled run.
 The `issues: write` permission belongs to the `issue` job alone.
 Leave that job out, and the workflow needs nothing beyond `contents: read`.
