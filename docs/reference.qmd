@@ -198,6 +198,8 @@ It checks that:
 - `_schema.yml` loads and has descriptors that are consistent with themselves: known types, patterns that compile, and examples, `const` values, and defaults that satisfy their own descriptors.
 - Shortcode entries use only the keys the schema allows, and each attribute group is `_any`, a Pandoc element, or a class or ID token.
 - `_dependencies.yml`, when it exists, is valid, and each vendored file is present, carries its licence, and matches its SHA-256 checksum.
+- The workflows that use `mcanouil/quarto-extension-test` use the tag of the installed runner.
+  See "Workflow tag".
 - `_extension.yml` and `_schema.yml` load with the YAML reader of Pandoc, a strict YAML 1.2 reader.
   The schema reader of the runner reads a subset of YAML, and accepts a duplicate key, a tab in the indentation, or a key indented less than its siblings.
   The case is `conformance/yaml-strict/<extension>/<file>`, and it fails with `yaml-strict`.
@@ -208,6 +210,17 @@ An extension with no `_schema.yml` or no `_dependencies.yml` gets a skip for tha
 So does a schema in the v1 vocabulary, with a message listing the keys to rename, because the runner validates v2 only.
 A `$schema` the runner does not recognise is a skip too.
 A schema with no `$schema` key is read as v2 and gets a warning asking you to declare it.
+
+### Workflow tag
+
+The case `conformance/workflow-tag` reads each file under `.github/workflows/` of the repository.
+It reads each `uses:` line that names `mcanouil/quarto-extension-test`, for a workflow or an action.
+It compares the reference after `@` with the version of the runner in `tests/_extensions/`.
+With no installed runner, it compares with the version of the runner that runs.
+
+- Each reference is that version: the case passes.
+- A reference differs, such as `@main` or an older tag: the case passes with a warning that names each path and reference.
+- No workflow names the repository: the case is a skip with the reason `no-caller`.
 
 ### Document options
 
@@ -462,7 +475,7 @@ It needs `contents: read` and nothing else.
 
 | Input | Type | Default | Description |
 | --- | --- | --- | --- |
-| `quarto-channels` | string | `'["release"]'` | A JSON array of Quarto channels, each run as its own job. |
+| `quarto-channels` | string | `'["release"]'` | A JSON array of Quarto channels, `release`, `pre-release` and `minimum`, each run as its own job. |
 | `shards` | number | `1` | The number of parallel jobs that share the test documents, from 1 to 8, for each Quarto channel. See "Shards". |
 | `node-version` | string | `""` | The Node.js version to set up for a check command. Empty means no Node.js setup. |
 | `playwright-browsers` | string | `""` | The Playwright browsers to install for a check command, such as `chromium`. Empty means no install. It needs `node-version`, and the action fails without it. |
@@ -488,6 +501,51 @@ Before that release, setting `q2-channels` fails the `test-q2` job.
 The companion workflow `.github/workflows/extension-test-issue.yml` opens or updates a single issue naming the failed cases.
 It takes no input.
 Call it as a second job of the same run, and grant `issues: write` to that job alone.
+
+### Workflow file
+
+This is the workflow file for an extension repository.
+
+```yaml
+# .github/workflows/test.yml
+name: Test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["_extensions/**", "tests/**", ".github/workflows/test.yml"]
+  push:
+    branches: [main]
+    paths: ["_extensions/**", "tests/**", ".github/workflows/test.yml"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ github.event.pull_request.draft != true }}
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@<version>
+    with:
+      quarto-channels: ${{ github.event_name == 'push' && '["release", "minimum"]' || '["release"]' }}
+      q2-channels: '["release"]'
+```
+
+The `release` channel runs on each pull request and on each push to `main`.
+The `minimum` channel installs the version that `quarto-required` names, and runs on a push to `main` only.
+When `quarto-required` is above the current release of Quarto, write `pre-release` in place of `release`.
+When the minimum is the version of that channel, leave `minimum` out, because it installs the same build twice.
+
+The `minimum` channel reads the `quarto-required` of each `_extensions/<name>/_extension.yml` at the root of the repository, and installs the highest one.
+It needs three parts, such as `>=1.9.38`, and the action fails for another form or a missing key.
+The runner needs Quarto 1.6.39 or newer.
+The channel takes effect from version 0.11.0.
+
+Replace `<version>` with the version of the runner in `tests/_extensions/`, which must be a release.
+The conformance layer warns when the two differ.
 
 ### Shards
 

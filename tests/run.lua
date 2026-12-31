@@ -1644,10 +1644,22 @@ do
   equal(log.output_created({ { level = 'INFO', message = 'Output created:' } }), nil,
     'an Output created line with no path names nothing')
 
+  -- The book fixture also renders to Typst, which Quarto 1.8 refuses for a
+  -- book with a warning. Only the cases that the warning fails are left out.
+  local _, quarto_version = util.capture('quarto --version')
+  local typst_books = pandoc.types.Version(quarto_version:match('%d[%d%.]*')) >= pandoc.types.Version('1.9')
+  local function typst_book_equal(actual, expected, description)
+    if typst_books then
+      equal(actual, expected, description)
+    else
+      io.stdout:write('skip ', description, ': this Quarto has no Typst books, which need 1.9\n')
+    end
+  end
+
   local book = util.join(FIXTURES, 'project-book', '_t', 'book')
   local results = run_fixture('project-book', '--layer render')
-  equal(outcome(results, 'render/book/html'), 'pass nil', 'an HTML book renders as one case')
-  equal(outcome(results, 'render/book/typst'), 'pass nil',
+  typst_book_equal(outcome(results, 'render/book/html'), 'pass nil', 'an HTML book renders as one case')
+  typst_book_equal(outcome(results, 'render/book/typst'), 'pass nil',
     'a Typst book is found by its titled PDF and its kept index.typ')
   equal(outcome(results, 'render/document/html'), 'pass nil', 'a document beside the project is a case of its own')
   local ids = {}
@@ -1659,7 +1671,7 @@ do
   equal(outcome(results, 'render/site/html'), 'pass nil',
     'a project with no index.qmd is read through its first input document')
   local book_html = find_case(results, 'render/book/html')
-  equal(table.concat((book_html or {}).diagnostics and book_html.diagnostics.warnings or {}, '|'),
+  typst_book_equal(table.concat((book_html or {}).diagnostics and book_html.diagnostics.warnings or {}, '|'),
     '`chapter.qmd` sets `_quarto.tests`, which a project case does not read; move the block to `index.qmd`',
     'a block in another document of the project is named, because it is not read')
 
@@ -1686,9 +1698,9 @@ do
     end
     return table.concat(entries, '|')
   end
-  equal(entries_of('render/book/typst'), 'ensureTypstFileRegexMatches/match/1 pass|check/1 pass|check/2 pass|check/3 pass',
+  typst_book_equal(entries_of('render/book/typst'), 'ensureTypstFileRegexMatches/match/1 pass|check/1 pass|check/2 pass|check/3 pass',
     'the index.qmd block and the project check both apply, and the check gets the project paths')
-  equal(entries_of('render/book/html'),
+  typst_book_equal(entries_of('render/book/html'),
     'ensureFileRegexMatches/match/1 pass|fileExists/supportPath pass|check/1 pass|check/2 pass|check/3 pass',
     'a supportPath of a project is read from its lib-dir')
   check(not util.exists(util.join(book, '_extensions')), 'the copy staged into the book is removed with its directory')
@@ -1700,6 +1712,22 @@ do
   pandoc.system.make_directory(util.join(book, '_extensions', 'local', 'present'), true)
   run_stage('project-book', '--unstage')
   check(not util.exists(util.join(book, '_extensions')), '--unstage removes a copy staged into a project')
+end
+
+do
+  -- The book above also renders to Typst, which needs Quarto 1.9. This one
+  -- renders to HTML only, so a book is tested on the minimum of the runner too.
+  local results = run_fixture('project-book-html', '--layer render')
+  equal(outcome(results, 'render/book/html'), 'pass nil', 'an HTML book passes on every Quarto the runner supports')
+  local entries = {}
+  for _, entry in ipairs((find_case(results, 'render/book/html') or {}).assertions or {}) do
+    entries[#entries + 1] = entry.id .. ' ' .. entry.status
+  end
+  equal(table.concat(entries, '|'),
+    'ensureFileRegexMatches/match/1 pass|fileExists/supportPath pass|check pass',
+    'its pattern, its supportPath and its check all run')
+  check(not util.exists(util.join(FIXTURES, 'project-book-html', '_t', 'book', '_extensions')),
+    'the copy staged into the HTML book is removed')
 end
 
 do
@@ -2960,6 +2988,125 @@ do
   else
     io.stdout:write('skip probe_slides: it needs node and a Chromium-based browser\n')
   end
+end
+
+io.stdout:write('# minimum version\n')
+
+do
+  local script = here .. '.github/actions/extension-test/minimum-version.sh'
+  local base = here .. 'tests/_results/minimum'
+
+  --- Run the script over a root that holds one manifest for each entry of
+  --- `required`. `false` writes a manifest with no `quarto-required`.
+  local function minimum(required)
+    util.remove_tree(base)
+    pandoc.system.make_directory(base, true)
+    for index, value in ipairs(required) do
+      local text = 'title: Demo\n'
+      if value then
+        text = text .. 'quarto-required: "' .. value .. '"\n'
+      end
+      util.write_file(string.format('%s/_extensions/e%d/_extension.yml', base, index), text)
+    end
+    local code, output = util.capture('bash ' .. util.shell_quote(script) .. ' ' .. util.shell_quote(base))
+    util.remove_tree(base)
+    return code, util.trim(output)
+  end
+
+  local code, output = minimum({ '>=1.9.38' })
+  equal(code .. ' ' .. output, '0 1.9.38', 'one extension gives its minimum')
+  code, output = minimum({ '>=1.9.38', '>=1.10.2' })
+  equal(code .. ' ' .. output, '0 1.10.2', 'two extensions give the higher minimum, compared as numbers')
+  code, output = minimum({ '>=1.10.2', '>=1.9.38' })
+  equal(code .. ' ' .. output, '0 1.10.2', 'the order of the extensions does not matter')
+
+  code, output = minimum({ '>=1.9.38', false })
+  check(code == 1 and output:find('e2/_extension.yml has no quarto-required', 1, true) ~= nil,
+    'a missing key is refused and names the manifest', output)
+  code, output = minimum({ '^1.9' })
+  check(code == 1 and output:find('quarto-required must be >=<version>', 1, true) ~= nil,
+    'a range that is not `>=` is refused', output)
+  code, output = minimum({})
+  check(code == 1 and output:find('no _extension.yml', 1, true) ~= nil, 'a root with no extension is refused', output)
+  code, output = minimum({ '>=1.9' })
+  check(code == 1 and output:find('quarto-required needs three parts, such as >=1.9.38', 1, true) ~= nil,
+    'a two-part version is refused, because no release has that name', output)
+end
+
+io.stdout:write('# workflow tag\n')
+
+do
+  local base = here .. 'tests/_results/workflow-tag'
+  local framework = here .. '_extensions/extension-test'
+  local current = tostring(schema._parse_yaml_text(util.read_file(framework .. '/_extension.yml')).version)
+
+  --- A caller of the reusable workflow at `ref`.
+  local function caller(ref)
+    return 'jobs:\n  test:\n    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@'
+      .. ref .. '\n'
+  end
+
+  --- Run the case over a repository that holds `files`.
+  local function tag_case(files)
+    util.remove_tree(base)
+    pandoc.system.make_directory(base, true)
+    for path, text in pairs(files) do
+      util.write_file(base .. '/' .. path, text)
+    end
+    local cases = {}
+    conformance.check_workflow_tag({ root = base, tests = base .. '/tests', extension_dir = framework },
+      function(entry) cases[#cases + 1] = entry end)
+    util.remove_tree(base)
+    local entry = cases[1] or {}
+    return #cases, entry, table.concat((entry.diagnostics or {}).warnings or {}, '|')
+  end
+
+  local count, entry, warning = tag_case({ ['.github/workflows/test.yml'] = caller('main') })
+  equal(count, 1, 'a repository gets one workflow tag case')
+  equal(entry.id, 'conformance/workflow-tag', 'the case has its id')
+  equal(entry.status, 'pass', 'a different reference is an advisory, not a failure')
+  check(warning:find('@main', 1, true) ~= nil and warning:find(current, 1, true) ~= nil,
+    'the advisory gives the reference and the version', warning)
+
+  count, entry, warning = tag_case({ ['.github/workflows/test.yaml'] = caller(current) })
+  equal(entry.status .. ' ' .. warning, 'pass ', 'the tag of the running version passes with no advisory')
+
+  local installed = 'tests/_extensions/mcanouil/extension-test/_extension.yml'
+  count, entry, warning = tag_case({
+    ['.github/workflows/test.yml'] = caller('1.2.3'),
+    [installed] = 'title: Extension Test\nversion: 1.2.3\n',
+  })
+  equal(entry.status .. ' ' .. warning, 'pass ', 'the installed runner gives the version, not the one that runs')
+
+  count, entry, warning = tag_case({
+    ['.github/workflows/a.yml'] = caller('1.2.3'),
+    ['.github/workflows/b.yml'] = 'jobs:\n  test:\n'
+      .. '    uses: "mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@1.0.0" # old\n',
+    [installed] = 'version: 1.2.3\n',
+  })
+  check(warning:find('b.yml', 1, true) ~= nil and warning:find('@1.0.0', 1, true) ~= nil
+    and warning:find('a.yml', 1, true) == nil, 'only the workflow that differs is named', warning)
+
+  count, entry, warning = tag_case({
+    ['.github/workflows/test.yml'] = 'jobs:\n  issue:\n'
+      .. '    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test-issue.yml@main\n'
+      .. '  test:\n    steps:\n      - uses: mcanouil/quarto-extension-test/.github/actions/extension-test@0.1.0\n',
+  })
+  check(warning:find('.github/workflows/extension-test-issue.yml@main', 1, true) ~= nil
+    and warning:find('.github/actions/extension-test@0.1.0', 1, true) ~= nil,
+    'every path of the repository that a workflow uses is checked and named', warning)
+
+  count, entry = tag_case({
+    ['.github/workflows/test.yml'] = 'jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v7\n'
+      .. '    # uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main\n',
+  })
+  equal(entry.status .. ' ' .. tostring(entry.failure and entry.failure.reason), 'skip no-caller',
+    'a workflow that does not call the reusable workflow, or only in a comment, gives a skip')
+  count, entry = tag_case({})
+  equal(entry.status, 'skip', 'a repository with no workflow gives a skip')
+
+  local results = run_fixture('clean', '--layer conformance')
+  equal(outcome(results, 'conformance/workflow-tag'), 'skip no-caller', 'the conformance layer runs the workflow tag case')
 end
 
 io.stdout:write('# version\n')

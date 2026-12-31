@@ -1,0 +1,22 @@
+project:
+  type: book
+
+book:
+  title: "Fixture Book"
+  author: "Test"
+  chapters:
+    - index.qmd
+
+format:
+  html: default
+
+_quarto:
+  tests:
+    run:
+      extension-test:
+        check: test "$EXTENSION_TEST_OUTPUT" -ef book/_book/index.html
+    html:
+      ensureFileRegexMatches:
+        - ["here"]
+      fileExists:
+        supportPath: quarto-html/quarto.js
