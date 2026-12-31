@@ -2850,7 +2850,13 @@ do
   list_equal(used_body('[a](b.html){.covered level=2}'), element, 'a link counts')
   list_equal(used_body('```{.covered level=2}\na\n```'), element, 'a code block counts')
   list_equal(used_body('`a`{.covered level=2}'), element, 'inline code counts')
-  list_equal(used_body('| a |\n|---|\n| b |\n\n: Caption {.covered level=2}'), element, 'a table counts')
+  local function captioned(attributes)
+    return used_body('| a |\n|---|\n| b |\n\n: Caption {' .. attributes .. '}')
+  end
+  list_equal(captioned('#tbl-a .covered level="2"'), element, 'a table with a `#tbl-` identifier counts')
+  list_equal(captioned('.covered level="a .b"'), { 'classes.covered' },
+    'without the identifier, Quarto gives a filter the class of a table caption only')
+  list_equal(captioned('not an attribute'), {}, 'a caption that ends with braces is not an attribute list')
   list_equal(used_body('::: {.covered level=2}\na\n:::'), element, 'a div counts')
   list_equal(used_body('[a]{.other level=2}'), {}, 'an attribute without the class of its group does not count')
   list_equal(used_body('```{covered}\n1\n\n[a]{.covered level=2}\n```'), {}, 'the code of a cell is not Markdown')

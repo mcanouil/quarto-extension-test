@@ -276,6 +276,7 @@ The check reads the items from these places:
 - A property covers the options that contain it.
   An alias covers its own identifier only, so the name of the item needs a use of its own.
 - Attributes and classes come from every element.
+  An attribute in the caption of a table counts only when the caption has a `#tbl-` identifier, because Quarto gives it to a filter only then.
   When several groups declare an attribute, the first of these groups that applies counts: the class, the prefix of the identifier, the type of the element, then `_any`.
 - Shortcode calls come from the body of the document.
   A call in a fenced code block, in inline code, in an HTML comment, or in the escaped form does not count.

@@ -18,6 +18,13 @@ local types_of = require('values').types_of
 
 local M = {}
 
+--- The attributes of a table stay in its caption, as in the Markdown of Quarto,
+--- and their quotes stay straight, so that they can be read there. Pandoc 3.8
+--- reads the attributes itself, and an older version refuses the name of that
+--- extension.
+local MARKDOWN = 'markdown-smart'
+  .. (pandoc.format.extensions('markdown').table_attributes ~= nil and '-table_attributes' or '')
+
 --- Read Markdown with Pandoc, without its warnings.
 ---
 --- The document check reads the same files first, and shows the warnings once.
@@ -27,7 +34,7 @@ local M = {}
 local function read_markdown(text)
   local ok, result
   pandoc.log.silence(function()
-    ok, result = pcall(pandoc.read, text, 'markdown')
+    ok, result = pcall(pandoc.read, text, MARKDOWN)
   end)
   return ok, result
 end
@@ -419,6 +426,9 @@ end
 --- The groups of an element, and their order, are those of `validate_element`
 --- of the validator: its classes, the prefix of its identifier, its type, then
 --- `_any`. The first group that declares an attribute owns it.
+---
+--- Quarto gives the attributes of a table caption to a filter only when the
+--- caption has a `#tbl-` identifier. Without one, only its classes count.
 local function mark_elements(blocks, loaded, found)
   local groups = {}
   for _, group in ipairs(names_of(loaded.attributes)) do
@@ -428,17 +438,27 @@ local function mark_elements(blocks, loaded, found)
     if not element.attr then
       return
     end
+    local attr, tag = element.attr, element.tag
+    if tag == 'Table' then
+      local text = pandoc.utils.stringify(element.caption.long):match('{[^{}]*}%s*$')
+      local _, doc = read_markdown('[]' .. (text or '{}'))
+      local span = doc.blocks[1].content[1]
+      attr = span.attr or attr
+      if not attr.identifier:match('^tbl%-') then
+        attr = pandoc.Attr('', attr.classes)
+      end
+    end
     local owners = {}
-    for _, class in ipairs(element.classes) do
+    for _, class in ipairs(attr.classes) do
       if loaded.classes and loaded.classes[class] ~= nil then
         add(found, 'classes.' .. class, true)
       end
       owners[#owners + 1] = class
     end
-    owners[#owners + 1] = element.identifier:match('^([^-]+)%-')
-    owners[#owners + 1] = element.tag
+    owners[#owners + 1] = attr.identifier:match('^([^-]+)%-')
+    owners[#owners + 1] = tag
     owners[#owners + 1] = '_any'
-    for key, value in pairs(element.attributes) do
+    for key, value in pairs(attr.attributes) do
       for _, owner in ipairs(owners) do
         local group = groups[owner:lower()]
         if group and resolve(key, loaded.attributes[group]) then
