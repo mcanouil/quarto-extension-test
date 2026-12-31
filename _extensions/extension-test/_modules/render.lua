@@ -390,47 +390,68 @@ function M.has_unexpanded(path)
   return false
 end
 
---- Render one document to one format and judge the result.
+--- Fix all that one case needs, before anything is rendered.
 ---
---- The checks run in a fixed order, and the first one that fails gives the
---- reason of the case. Under `shouldError`, only the timeout check, the
---- `shouldError` check, and the `printsMessage` entries apply. With
---- `errors: strict`, the `shouldError` check also needs a non-zero exit and
---- no output file.
+--- The plan copies `context`, because `M.execute` reuses that table for the
+--- next document. It reads nothing that a render can change: `prepare` does.
 --- @param context table {tests, log_dir, settings, exhaustive, check, document, inspected, layer, output_files, output_dir, fallback_output_file, support_dir}
 --- @param target table a format entry from `frontmatter.spec`
---- @return table case
-local function render_and_grade(context, target, typ)
-  local document = context.document
-  local settings = context.settings
-  local layer = context.layer or 'render'
-  local format = target.name
-  local id = string.format('%s/%s/%s', layer, document.relative:gsub('%.qmd$', ''), format)
+--- @return table planned the fields of `context`, plus {target, format, id, log_path, console_path, check_log_path, output_file, output_is_typ, is_typst, keeps_typ}
+local function plan(context, target)
+  context.sequence = (context.sequence or 0) + 1
+  local planned = {}
+  for key, value in pairs(context) do
+    planned[key] = value
+  end
+
+  local document, format = context.document, target.name
+  planned.target = target
+  planned.format = format
+  planned.layer = context.layer or 'render'
+  planned.id = string.format('%s/%s/%s', planned.layer, document.relative:gsub('%.qmd$', ''), format)
   -- The slug is lossy, so `a/b/html` and `a-b/html` would share a file.
   -- The sequence keeps every case's log distinct.
-  context.sequence = (context.sequence or 0) + 1
-  local slug = string.format('%03d-%s', context.sequence, id:gsub('[^%w]+', '-'))
-  local log_path = util.join(context.log_dir, slug .. '.log')
-  local console_path = util.join(context.log_dir, slug .. '.output.log')
-  os.remove(log_path)
-  os.remove(console_path)
+  local slug = string.format('%03d-%s', context.sequence, planned.id:gsub('[^%w]+', '-'))
+  planned.log_path = util.join(context.log_dir, slug .. '.log')
+  planned.console_path = util.join(context.log_dir, slug .. '.output.log')
+  planned.check_log_path = util.join(context.log_dir, slug .. '.check.log')
 
   local output_file = context.output_files[format] or context.fallback_output_file
+  local base = format:match('([^%-]+)$') or format
+  planned.output_file = output_file
+  planned.output_is_typ = type(output_file) == 'string' and output_file:match('%.typ$') ~= nil
+  planned.is_typst = base == 'typst' or planned.output_is_typ
+  planned.keeps_typ = base == 'typst' and not planned.output_is_typ
+  return planned
+end
+
+--- Clear what an earlier render left, and give the command of this one.
+---
+--- Runs just before the render, and again before each new render of the same
+--- plan. Sets `typ_path` and `typ_preexisting` on the plan.
+--- @param planned table from `plan`
+--- @return string|nil command nil when the output path is refused
+--- @return table|nil case the failed case, when the output path is refused
+local function prepare(planned)
+  local document, format = planned.document, planned.format
+  os.remove(planned.log_path)
+  os.remove(planned.console_path)
+
   -- A previous format wrote into the same directory, so the render clears
   -- what it left before this one starts. A project needs no clearing, because
   -- its output is the path its own render log reports.
   local cleared, refused = true, nil
   if not document.project then
-    cleared, refused = M.clear_stale_output(context.tests, document, format, output_file,
-      context.output_dir)
+    cleared, refused = M.clear_stale_output(planned.tests, document, format, planned.output_file,
+      planned.output_dir)
   end
   if not cleared then
     -- Nothing has been rendered, so there is no log to read or to point at:
     -- the case is built here rather than from the render's diagnostics.
     local status, failure = M.grade_missing(refused, format, nil)
-    return {
-      id = id,
-      layer = layer,
+    return nil, {
+      id = planned.id,
+      layer = planned.layer,
       status = status,
       target = { kind = document.origin, document = document.relative, format = format },
       diagnostics = { errors = {}, warnings = {} },
@@ -438,25 +459,40 @@ local function render_and_grade(context, target, typ)
       failure = failure,
     }
   end
-  local output_is_typ = type(output_file) == 'string' and output_file:match('%.typ$') ~= nil
+
   -- A `.typ` file that is already there is not the render's to remove: it
   -- may be hand-written. Only one the render kept is removed, after grading.
-  local typ_path = M.kept_typ_path(context.inspected)
-  local typ_preexisting = false
-  local base = format:match('([^%-]+)$') or format
-  local is_typst = base == 'typst' or output_is_typ
-  if base == 'typst' and not output_is_typ then
-    typ_preexisting = util.exists(typ_path)
-    typ.path, typ.remove = typ_path, not typ_preexisting
+  -- The first answer holds for a second render, which would otherwise take
+  -- the file the first one kept for a hand-written one.
+  planned.typ_path = M.kept_typ_path(planned.inspected)
+  if planned.keeps_typ then
+    if planned.typ_preexisting == nil then
+      planned.typ_preexisting = util.exists(planned.typ_path)
+    elseif not planned.typ_preexisting then
+      os.remove(planned.typ_path)
+    end
   end
 
   -- A project renders from its own directory, which is where Quarto finds
   -- its project file and where the log paths start.
-  local cwd = document.project and document.absolute or context.tests
-  local started = os.time()
-  local code, output = util.capture(cli.render_command(cwd, document.absolute, format,
-    log_path, settings.timeout))
-  local elapsed = os.time() - started
+  local cwd = document.project and document.absolute or planned.tests
+  return cli.render_command(cwd, document.absolute, format, planned.log_path, planned.settings.timeout)
+end
+
+--- Judge a finished render.
+---
+--- The checks run in a fixed order, and the first one that fails gives the
+--- reason of the case. Under `shouldError`, only the timeout check, the
+--- `shouldError` check, and the `printsMessage` entries apply. With
+--- `errors: strict`, the `shouldError` check also needs a non-zero exit and
+--- no output file.
+--- @param planned table from `plan`, after `prepare`
+--- @param result table {code, output, elapsed} of the render command
+--- @return table case
+local function judge(planned, result)
+  local document, settings, target = planned.document, planned.settings, planned.target
+  local format, id, log_path = planned.format, planned.id, planned.log_path
+  local code, elapsed = result.code, result.elapsed
   local lines, incomplete, log_missing = log.read(log_path)
   local errors, logged_warnings = log.messages_at(lines, 'ERROR'), log.messages_at(lines, 'WARN')
   -- The diagnostics hold the logged warnings and the notes of the runner.
@@ -468,13 +504,13 @@ local function render_and_grade(context, target, typ)
 
   local case = {
     id = id,
-    layer = layer,
+    layer = planned.layer,
     target = { kind = document.origin, document = document.relative, format = format },
     diagnostics = { errors = errors, warnings = warnings },
     assertions = {},
   }
 
-  local prefix = context.tests .. '/'
+  local prefix = planned.tests .. '/'
   local function tests_relative(path)
     return path:sub(1, #prefix) == prefix and path:sub(#prefix + 1) or path
   end
@@ -489,7 +525,7 @@ local function render_and_grade(context, target, typ)
     if document.project then
       return M.project_output(document, lines)
     end
-    return M.output_path(context.tests, document, format, output_file, context.output_dir)
+    return M.output_path(planned.tests, document, format, planned.output_file, planned.output_dir)
   end
 
   local function grade_assertions(ctx, log_only)
@@ -562,14 +598,14 @@ local function render_and_grade(context, target, typ)
   end
 
   if code ~= 0 then
-    local message = M.first_error(output, errors)
+    local message = M.first_error(result.output, errors)
     fail('render', 'exit ' .. tostring(code), message)
     -- With nothing to quote, the console output is all there is to go on,
     -- so it is kept beside the log rather than lost with the run.
     if message == M.NO_DIAGNOSTIC then
-      local written, err = util.write_file(console_path, output)
+      local written, err = util.write_file(planned.console_path, result.output)
       if written then
-        case.failure.output = console_path
+        case.failure.output = planned.console_path
       else
         warnings[#warnings + 1] = 'the console output could not be kept: ' .. tostring(err)
       end
@@ -592,7 +628,7 @@ local function render_and_grade(context, target, typ)
 
   -- Under `exhaustive`, a `noErrors` format allows only the warnings that a
   -- `printsMessage` entry expects.
-  if context.exhaustive and target.policy == 'noErrors' then
+  if planned.exhaustive and target.policy == 'noErrors' then
     local unexpected, unusable = assertions.unexpected_warnings(target.assertions, logged_warnings)
     if #unexpected > 0 then
       local message = unexpected[1]
@@ -619,24 +655,24 @@ local function render_and_grade(context, target, typ)
     output_path = output_path,
     output_label = output_label,
     output_dir = pandoc.path.directory(output_path),
-    support_dir = context.support_dir or (pandoc.path.split_extension(output_path) .. '_files'),
+    support_dir = planned.support_dir or (pandoc.path.split_extension(output_path) .. '_files'),
     -- Only a Typst render keeps a `.typ` file, so another format has none to
     -- read, whatever sits beside the document.
-    typ_path = is_typst and (output_is_typ and output_path or typ_path) or nil,
+    typ_path = planned.is_typst and (planned.output_is_typ and output_path or planned.typ_path) or nil,
     format = format,
-    typ_preexisting = typ_preexisting,
-    typ_label = output_is_typ and output_label or pandoc.path.filename(typ_path),
+    typ_preexisting = planned.typ_preexisting or false,
+    typ_label = planned.output_is_typ and output_label or pandoc.path.filename(planned.typ_path),
   }
   grade_assertions(ctx, false)
-  if case.status ~= 'pass' or not context.check then
+  if case.status ~= 'pass' or not planned.check then
     return case
   end
 
-  local result = check.run({
-    tests = context.tests,
-    command = context.check,
+  local checked = check.run({
+    tests = planned.tests,
+    command = planned.check,
     timeout = settings.timeout,
-    log_path = util.join(context.log_dir, slug .. '.check.log'),
+    log_path = planned.check_log_path,
     env = {
       EXTENSION_TEST_INPUT = document.absolute,
       EXTENSION_TEST_OUTPUT = output_path,
@@ -644,26 +680,40 @@ local function render_and_grade(context, target, typ)
       EXTENSION_TEST_CASE_ID = id,
     },
   })
-  table.move(result.entries, 1, #result.entries, #case.assertions + 1, case.assertions)
-  if result.status == 'timeout' or result.status == 'fail' then
-    fail('check', result.status == 'timeout' and 'timeout' or 'check-failed', result.message)
-    case.failure.log = result.log
+  table.move(checked.entries, 1, #checked.entries, #case.assertions + 1, case.assertions)
+  if checked.status == 'timeout' or checked.status == 'fail' then
+    fail('check', checked.status == 'timeout' and 'timeout' or 'check-failed', checked.message)
+    case.failure.log = checked.log
   end
   return case
 end
 
---- Render one document to one format, judge it, and remove the `.typ` file
---- the render kept for an assertion, whatever the outcome.
---- @param context table
---- @param target table
+--- Judge a finished render, and remove the `.typ` file it kept for an
+--- assertion, whatever the outcome.
+--- @param planned table from `plan`, after `prepare`
+--- @param result table {code, output, elapsed} of the render command
 --- @return table case
-local function render_one(context, target)
-  local typ = {}
-  local case = render_and_grade(context, target, typ)
-  if typ.remove then
-    os.remove(typ.path)
+local function grade(planned, result)
+  local case = judge(planned, result)
+  if planned.keeps_typ and not planned.typ_preexisting then
+    os.remove(planned.typ_path)
   end
   return case
+end
+
+--- Render one document to one format and judge the result.
+--- @param context table see `plan`
+--- @param target table a format entry from `frontmatter.spec`
+--- @return table case
+local function render_one(context, target)
+  local planned = plan(context, target)
+  local command, refused = prepare(planned)
+  if not command then
+    return refused
+  end
+  local started = os.time()
+  local code, output = util.capture(command)
+  return grade(planned, { code = code, output = output, elapsed = os.time() - started })
 end
 
 --- Exposed so the tests can drive the one place a refused path is judged.

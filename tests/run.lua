@@ -2077,6 +2077,8 @@ do
     'the Typst entries carry their ids')
   check(not util.exists(util.join(FIXTURES, 'assertions', '_t', 'assert-pass.typ')),
     'no kept Typst file stays behind')
+  check(not util.exists(util.join(FIXTURES, 'assertions', '_t', 'assert-fail.typ')),
+    'a kept Typst file is removed when its case fails')
   check(not util.exists(util.join(FIXTURES, 'assertions', '_t', 'keep-typ-only.typ')),
     'a kept Typst file is removed even when no assertion reads it')
   local under_html = find_case(results, 'render/typst-under-html/html')
