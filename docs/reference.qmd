@@ -138,6 +138,7 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua [options]
 | `--tests <dir>` | Found from the runner's location | Tests directory. |
 | `--layer <name>` | All four | `conformance`, `unit`, `render`, or `smoke`. Repeat it to run several. |
 | `--shard <index>/<count>` | Off | Run one share of the test documents, such as `2/4`. See "Shards". |
+| `--filter <glob>` | Off | Run the render cases of the matching documents only. See "Filter". |
 | `--severity <level>` | `strict` | `strict` or `lenient`. With `lenient`, a schema pattern that does not compile is reported as a warning rather than a failure. |
 | `--max-generated <n>` | `200` | The most documents the smoke layer generates for one extension. |
 | `--keep-generated` | Off | Leave the generated documents in `tests/generated/` to inspect them. |
@@ -159,6 +160,28 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua [options]
 | `2` | The runner could not run, for example because of an unknown option or a root that is not a directory. |
 
 : Exit codes. {.striped .hover tbl-colwidths="[20,80]"}
+
+### Filter
+
+Use `--filter` to run the render cases of some test documents, for example while you work on one of them.
+
+```bash
+quarto pandoc lua tests/_extensions/*/extension-test/run.lua --filter 'deck/chrome-*'
+```
+
+A glob is a pattern for paths.
+The runner compares the glob with the whole path of each document under `tests/`.
+In the glob, `*` matches any run of characters, which includes `/`, and `?` matches one character.
+The `tests/` prefix and the `.qmd` suffix are optional.
+A directory with its own `_quarto.yml` counts as one document, so match its path.
+Put quotes around the glob, so that your shell does not expand it.
+
+With `--filter`, the runner runs the render cases of the matching documents only.
+It does not run the conformance, unit or smoke layers, or the check of the project configuration.
+If no document matches, the runner stops with exit code `2`.
+
+You cannot use `--filter` with `--shard`, `--stage`, `--unstage` or `--layer` for a layer other than `render`.
+You can give `--filter` one time only.
 
 ## Layers
 
