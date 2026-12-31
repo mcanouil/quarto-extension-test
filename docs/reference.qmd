@@ -589,6 +589,9 @@ An empty value fails in the same way.
 To find the marks of a repository, run `grep -r 'q2:' tests/`.
 
 A `shouldError` document passes on q2 when the render fails for any reason, such as a filter that does not load.
+Next to it, keep a second document that uses the extension correctly, renders, and has a must-match pattern.
+A missing or broken extension then fails on that document.
+A `printsMessage` entry does not help, because a document with one is left out of the q2 run.
 
 A failure on the `nightly` channel is a warning.
 A failure on the `release` channel fails the run, so the issue job reports it.
