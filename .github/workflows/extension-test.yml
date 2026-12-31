@@ -12,7 +12,7 @@ on:
   workflow_call:
     inputs:
       quarto-channels:
-        description: "JSON array of Quarto channels."
+        description: "JSON array of Quarto channels: release, pre-release, minimum."
         required: false
         default: '["release"]'
         type: string
