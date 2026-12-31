@@ -10,7 +10,7 @@ Install it inside a `tests` directory, so it never mixes with the extension unde
 
 ```bash
 mkdir -p tests
-cd tests && quarto add mcanouil/quarto-extension-test@0.9.0
+cd tests && quarto add mcanouil/quarto-extension-test@0.10.0
 ```
 
 Make `tests` a Quarto project, which is what lets a render resolve the extension under test:
@@ -32,6 +32,9 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua
 ```
 
 It exits non-zero when a case fails, writes TAP to standard output, and writes JSON to `tests/_results/results.json`. Pass `--layer` to run one layer, and `--severity lenient` to report a finding rather than fail on it.
+
+To run the render cases of some test documents only, pass `--filter` with a glob such as `'deck/chrome-*'`.
+See [Filter](https://m.canouil.dev/quarto-extension-test/reference.html#filter).
 
 Write your own cases as `tests/*.qmd`, each with a `_quarto.tests` block in its front matter, as q2 `quarto call test` reads it. A directory under `tests/` with its own `_quarto.yml`, such as a book, runs as one case. A repository with none still gets the conformance and smoke layers.
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.10.0 (2026-12-31)
+
+- feat: Run the render cases of chosen documents with `--filter`.
+
 ## 0.9.0 (2026-12-23)
 
 - feat: Ship shared helpers for check hooks in `checks/`, with TAP results, PDF and accessibility checks, a ready `axe.sh` hook, and a slide probe for Reveal.js decks.
