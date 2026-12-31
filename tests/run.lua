@@ -237,9 +237,13 @@ local function find_case(results, suffix)
 end
 
 --- The status and the failure reason of a case, or `missing`.
-local function outcome(results, suffix)
-  local case = find_case(results, suffix)
+local function verdict(case)
   return case and (case.status .. ' ' .. tostring(case.failure and case.failure.reason)) or 'missing'
+end
+
+--- The verdict of the case whose id ends with `suffix`, or holds it.
+local function outcome(results, suffix)
+  return verdict(find_case(results, suffix))
 end
 
 io.stdout:write('# values\n')
@@ -2769,13 +2773,6 @@ do
   local function list_equal(actual, expected, description)
     equal(table.concat(actual, ' '), table.concat(expected, ' '), description)
   end
-  local function ids(items)
-    local out = {}
-    for _, item in ipairs(items) do
-      out[#out + 1] = item.id
-    end
-    return out
-  end
   local function used_text(text, name, with)
     local found, err = coverage.uses(text, name or 'covered', with or loaded)
     return found and util.sorted_keys(found) or { 'error', tostring(err) }
@@ -2787,7 +2784,7 @@ do
     return used_text(body .. '\n')
   end
 
-  list_equal(ids(coverage.items(loaded)), {
+  list_equal(coverage.items(loaded), {
     'attributes.covered.level', 'cells.covered.scale', 'classes.covered',
     'formats.covered-html.logo',
     'options.box', 'options.box.colour', 'options.enabled',
@@ -2796,7 +2793,6 @@ do
     'shortcodes.mark.attributes.tone@shade',
   }, 'every declared item has an id')
 
-  -- Values.
   list_equal(used('extensions: {covered: {size: 1}}'), {}, 'the default as a number is not a use')
   list_equal(used('extensions: {covered: {size: "1"}}'), {}, 'the default as a string is not a use')
   list_equal(used('extensions: {covered: {size: 2}}'), { 'options.size' }, 'another value is a use')
@@ -2829,7 +2825,6 @@ do
     list_equal(values('short: a'), { 'options.long-name@short' }, 'an alias of an option covers the alias only')
   end
 
-  -- Places.
   list_equal(used('format: {html: {extensions: {covered: {size: 2}}}}'), { 'options.size' },
     'an option under a format counts')
   equal(coverage.uses('---\nformat: {html: {extensions: {covered: {size: 2}}}}\n---\n', 'covered', loaded)
@@ -2849,7 +2844,6 @@ do
   list_equal(used('extensions: {keyed: {on: false}}', 'keyed', keyed), {},
     'with an options key, `extensions.<name>` is not read')
 
-  -- Elements.
   local element = { 'attributes.covered.level', 'classes.covered' }
   list_equal(used_body('# Title {.covered level=2}'), element, 'a heading counts')
   list_equal(used_body('![a](b.png){.covered level=2}'), element, 'an image counts')
@@ -2874,7 +2868,6 @@ do
       'the prefix of an identifier names a group')
   end
 
-  -- Shortcodes.
   list_equal(used_body('{{< mark "a" tone=red >}}'),
     { 'shortcodes.mark.arguments.text', 'shortcodes.mark.attributes.tone' }, 'a call counts')
   list_equal(used_body('{{< mark shade=red >}}'), { 'shortcodes.mark.attributes.tone@shade' },
@@ -2910,7 +2903,6 @@ do
     equal(described('{{< a "b\n\n{{< c >}}\n'), 'c(;)', 'a call that does not end is not a call')
   end
 
-  -- Cells.
   list_equal(used_body('```{covered}\n#| scale: 2\n1\n```'), { 'cells.covered.scale' }, 'a cell option counts')
   list_equal(used_body('```{covered}\n//| scale: 2\n1\n```'), { 'cells.covered.scale' },
     'a cell option with another comment character counts')
@@ -2921,25 +2913,23 @@ do
   list_equal(used_body('```{{covered}}\n#| scale: 2\n```'), {}, 'an escaped cell does not count')
   list_equal(used_body('````markdown\n```{covered}\n#| scale: 2\n```\n````'), {}, 'a cell in a code block does not count')
 
-  -- Trees of documents, each written for one rule.
   local tree = here .. 'tests/_results/coverage'
   local SIZE = 'extensions: {covered: {size: 2}}\n'
   local PATTERN = 'html: {ensureFileRegexMatches: [["a"]]}'
   local function document(front, tests, body)
     return '---\n' .. front .. '_quarto: {tests: {' .. tests .. '}}\n---\n\n' .. (body or 'a') .. '\n'
   end
-  local function check_tree(files, settings, ext)
+  local function check_tree(files, settings, extensions)
     util.remove_tree(tree)
-    pandoc.system.make_directory(tree, true)
     for path, text in pairs(files) do
       util.write_file(util.join(tree, path), text)
     end
     local cases = {}
-    coverage.check(ext or { name = 'covered', schema = loaded }, tree, settings or { exempt = {} }, function(case)
+    coverage.run(extensions or { { name = 'covered', schema = loaded } }, tree, settings or { exempt = {} }, function(case)
       cases[#cases + 1] = case
     end)
     util.remove_tree(tree)
-    return cases[1], cases[2]
+    return table.unpack(cases)
   end
   local function covers(files)
     local case = check_tree(files)
@@ -2951,10 +2941,6 @@ do
     end
     return table.concat(out, ' ')
   end
-  local function reason(case)
-    return case.status .. ' ' .. tostring(case.failure and case.failure.reason)
-  end
-
   equal(covers({ ['a.qmd'] = document(SIZE, PATTERN) }), 'options.size=a.qmd', 'a document with a pattern covers its items')
   equal(covers({ ['a.qmd'] = document(SIZE, 'run: {extension-test: {check: "true"}}') }), 'options.size=a.qmd',
     'a document with its own check covers its items')
@@ -2984,6 +2970,15 @@ do
     'options.size=book/_quarto.yml', 'an option of a project case that asserts counts')
   equal(covers({ ['book/_quarto.yml'] = '---\n' .. PROJECT, ['book/index.qmd'] = document('', PATTERN) }),
     'options.size=book/_quarto.yml', 'a project file can start with `---`')
+  do
+    local case = check_tree({
+      ['book/_quarto.yml'] = PROJECT .. '---\nother: 1\n', ['book/index.qmd'] = document('', PATTERN),
+    })
+    check(case.failure.message:find('`book/_quarto.yml` cannot be read', 1, true) ~= nil,
+      'a project file with a second YAML document is not cut at its `---`', case.failure.message)
+  end
+  equal(covers({ ['.hidden/a.qmd'] = document(SIZE, PATTERN), ['_skip/a.qmd'] = document(SIZE, PATTERN) }),
+    'options.size=.hidden/a.qmd', 'the test documents are those that the render layer collects')
   equal(covers({
     ['book/_quarto.yml'] = PROJECT .. '_quarto: {tests: {' .. PATTERN .. '}}\n', ['book/index.qmd'] = 'a\n',
   }), 'options.size=book/_quarto.yml', 'a pattern in the file of a project case counts')
@@ -3002,8 +2997,8 @@ do
   end
 
   local ALL = {}
-  for _, item in ipairs(coverage.items(loaded)) do
-    ALL[item.id] = 'A reason.'
+  for _, id in ipairs(coverage.items(loaded)) do
+    ALL[id] = 'A reason.'
   end
   local function exempt(changes)
     local out = {}
@@ -3018,37 +3013,39 @@ do
 
   do
     local case = check_tree({ ['a.qmd'] = document(SIZE, PATTERN) }, exempt({ ['options.size'] = false, ['options.box'] = false }))
-    equal(reason(case), 'fail not-covered', 'an item that no document covers fails')
+    equal(verdict(case), 'fail not-covered', 'an item that no document covers fails')
     check(case.failure.message:find('`options.box`', 1, true) ~= nil
       and case.failure.message:find('options.size', 1, true) == nil,
       'the message names the missing item only', case.failure.message)
-    equal(reason(check_tree({ ['a.qmd'] = document(SIZE, PATTERN) }, exempt({ ['options.size'] = false }))), 'pass nil',
+    equal(verdict(check_tree({ ['a.qmd'] = document(SIZE, PATTERN) }, exempt({ ['options.size'] = false }))), 'pass nil',
       'the case passes when each item is covered or exempt')
     local empty = check_tree({ ['_partial.qmd'] = document(SIZE, PATTERN) })
     local named = 0
     for _ in empty.failure.message:gmatch('`[%w%._%-%[%]@]+`') do
       named = named + 1
     end
-    equal(reason(empty) .. ' ' .. named, 'fail not-covered 13', 'without a test document, every item is missing')
-    equal(reason(check_tree({}, nil, { name = 'x' })), 'skip no-usable-schema', 'an extension without a schema is a skip')
-    equal(reason(check_tree({}, nil, { name = 'x', schema = {} })), 'pass nil', 'a schema that declares no item passes')
+    equal(verdict(empty) .. ' ' .. named, 'fail not-covered 13', 'without a test document, every item is missing')
+    equal(verdict(check_tree({}, nil, { { name = 'x' } })), 'skip no-usable-schema', 'an extension without a schema is a skip')
+    equal(verdict(check_tree({}, nil, { { name = 'x', schema = {} } })), 'pass nil', 'a schema that declares no item passes')
   end
 
   do
     local case, advisory = check_tree({}, exempt({ ['options.box'] = 'defect: the colour is ignored.' }))
-    equal(reason(case), 'pass nil', 'an exemption for a defect removes the item')
+    equal(verdict(case), 'pass nil', 'an exemption for a defect removes the item')
     equal(advisory and (advisory.id .. ' ' .. advisory.status), 'conformance/coverage/covered/defect pass',
       'an exemption for a defect gives an advisory')
     equal(advisory and advisory.diagnostics.warnings[1], '`options.box` is not tested, defect: the colour is ignored.',
       'the advisory names the item and the defect')
-    equal(select(2, check_tree({}, exempt())), nil, 'an ordinary exemption gives no advisory')
-    equal(reason(check_tree({}, exempt({ ['options.gone'] = 'A reason.' }))), 'fail stale-exemption',
-      'an exemption of an unknown item fails')
-    equal(reason(check_tree({ ['a.qmd'] = document(SIZE, PATTERN) }, exempt())), 'fail stale-exemption',
+    equal((select(2, check_tree({}, exempt()))), nil, 'an ordinary exemption gives no advisory')
+    local ours, gone = check_tree({}, exempt({ ['options.gone'] = 'A reason.' }))
+    equal(verdict(ours) .. ' ' .. tostring(gone and gone.id) .. ' ' .. verdict(gone),
+      'pass nil conformance/coverage-exemptions fail stale-exemption', 'an exemption of an unknown item fails once')
+    equal(verdict(check_tree({ ['a.qmd'] = document(SIZE, PATTERN) }, exempt())), 'fail stale-exemption',
       'an exemption of a covered item fails')
-    local other = exempt({ ['options.on'] = 'A reason.' })
-    other.known = { ['options.on'] = true }
-    equal(reason(check_tree({}, other)), 'pass nil', 'an exemption for another extension of the repository is not stale')
+    local both = { { name = 'covered', schema = loaded }, { name = 'keyed', schema = keyed } }
+    local first, second, third = check_tree({}, exempt({ ['options.on'] = 'A reason.' }), both)
+    equal(verdict(first) .. ', ' .. verdict(second) .. ', ' .. verdict(third), 'pass nil, pass nil, missing',
+      'an exemption for another extension of the repository is not stale')
     local broken = check_tree({ ['a.qmd'] = '---\nx: &a 1\n---\n' })
     check(broken.failure.message:find('`a.qmd` cannot be read', 1, true) ~= nil,
       'the message names a document that the runner cannot read', broken.failure.message)
@@ -3057,7 +3054,6 @@ do
   do
     local descriptors = schema.load_schema(here .. '_extensions/extension-test/test-schema.yml').options
     local function settings(block)
-      pandoc.system.make_directory(tree, true)
       util.write_file(util.join(tree, '_quarto.yml'), block)
       local read = coverage.settings(tree, descriptors)
       util.remove_tree(tree)
@@ -3075,7 +3071,7 @@ do
       ['{required: true}'] = 'an unknown key of `coverage` is refused',
     }) do
       local read = settings(block(value))
-      equal(read.problem and reason(check_tree({}, read)), 'fail options-invalid', description)
+      equal(read.problem and verdict(check_tree({}, read)), 'fail options-invalid', description)
     end
     equal(settings('project: {type: default}\n').problem, nil, 'a tests project without `coverage` is valid')
     check(settings('x: &a 1\n').note ~= nil, 'a project file that the runner cannot read gives a note')

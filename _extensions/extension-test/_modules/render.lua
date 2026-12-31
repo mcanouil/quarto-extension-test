@@ -62,7 +62,7 @@ end
 --- @param prefix string|nil
 --- @param found table[]|nil
 --- @return table[] entries {relative, project}
-local function collect(base, prefix, found)
+function M.collect(base, prefix, found)
   prefix = prefix or ''
   found = found or {}
   for _, name in ipairs(util.list_dir(base)) do
@@ -71,7 +71,7 @@ local function collect(base, prefix, found)
     if util.is_dir(absolute) then
       if not is_ignored(relative .. '/') then
         if stage.missing_project(absolute) then
-          collect(absolute, relative, found)
+          M.collect(absolute, relative, found)
         else
           found[#found + 1] = { relative = relative, project = true }
         end
@@ -95,7 +95,7 @@ end
 --- @return table[] documents {relative, absolute, origin, project, default_policy, ignores_exhaustive}
 function M.discover(root, tests)
   local documents = {}
-  for _, entry in ipairs(collect(tests)) do
+  for _, entry in ipairs(M.collect(tests)) do
     documents[#documents + 1] = {
       relative = entry.relative,
       absolute = util.join(tests, entry.relative),
@@ -938,7 +938,7 @@ function M.execute(options, documents, descriptors, layer, emit)
       end
       local run_warnings = frontmatter.unknown_run_keys(spec.run)
       if document.project then
-        for _, entry in ipairs(collect(document.absolute)) do
+        for _, entry in ipairs(M.collect(document.absolute)) do
           local path = util.join(document.absolute, entry.relative)
           if not entry.project and path ~= inspected and frontmatter.declares_tests(path) then
             run_warnings[#run_warnings + 1] = string.format(

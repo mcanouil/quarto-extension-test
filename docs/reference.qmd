@@ -298,9 +298,10 @@ _quarto:
 ```
 
 A reason that starts with `defect:` also gives a warning, as `conformance/coverage/<extension>/defect`.
-An exemption fails with `stale-exemption` when the schema does not declare the item, or when a document covers it.
-An empty reason fails with `options-invalid`.
-A document or a project case that sets `coverage` fails with the same reason in the render layer.
+An exemption of an item that a document covers fails the case with `stale-exemption`.
+A fault in the map of exemptions fails `conformance/coverage-exemptions`.
+The reason is `stale-exemption` for an item that no schema declares, and `options-invalid` for an empty reason or an unknown key.
+A document or a project case that sets `coverage` fails with `options-invalid` in the render layer.
 
 The case proves that a document that asserts something uses each item.
 It does not prove that the assertion is about that item, or that every value and every format works.

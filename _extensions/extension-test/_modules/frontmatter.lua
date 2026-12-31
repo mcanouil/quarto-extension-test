@@ -286,12 +286,32 @@ function M.parse(text)
   return source
 end
 
+--- Read a YAML file as a source with no body.
+--- @param text string
+--- @return table source as `M.parse` returns it
+function M.parse_yaml(text)
+  local block = text:gsub('^\239\187\191', ''):gsub('^%s*%-%-%-[ \t]*\r?\n', '')
+  local meta, err = schema._parse_yaml_text(block)
+  return { header = '---\n' .. block .. '\n---\n\n', body = '', meta = meta, err = err }
+end
+
+--- Read a document or a project file.
+--- @param path string
+--- @return table|nil source as `M.parse` returns it, nil when the file cannot be read
+function M.load(path)
+  local text = util.read_file(path)
+  if not text then
+    return nil
+  end
+  return path:match('%.ya?ml$') and M.parse_yaml(text) or M.parse(text)
+end
+
 --- The front matter of a document, read from the file itself.
 --- @param path string
 --- @return table|nil
 function M.front_matter(path)
-  local text = util.read_file(path)
-  return text and M.parse(text).meta or nil
+  local source = M.load(path)
+  return source and source.meta or nil
 end
 
 --- The `_quarto.tests.run.extension-test` block of parsed YAML.
@@ -313,13 +333,7 @@ end
 --- @param path string a document, or the project file of a project case
 --- @return string|nil problem
 function M.own_problem(path)
-  local parsed
-  if path:match('%.ya?ml$') then
-    parsed = schema._parse_yaml_text(util.read_file(path) or '')
-  else
-    parsed = M.front_matter(path)
-  end
-  if M.own_options(parsed).coverage ~= nil then
+  if M.own_options(M.front_matter(path)).coverage ~= nil then
     return string.format('`%s` sets `coverage`, which only `_quarto.yml` of the tests directory can set',
       pandoc.path.filename(path))
   end

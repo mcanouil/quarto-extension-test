@@ -13,7 +13,8 @@ local schema = require('schema')
 local stage = require('stage')
 local documents = require('documents')
 local frontmatter = require('frontmatter')
-local vocabulary = require('vocabulary')
+local render = require('render')
+local types_of = require('values').types_of
 
 local M = {}
 
@@ -44,17 +45,28 @@ local function aliases_of(descriptor)
   return type(aliases) == 'table' and aliases or {}
 end
 
---- Add the items of a descriptor map, at any depth.
---- @param out table[] list to add to
+--- The positional arguments of a shortcode, each with its name.
+--- @param entry table the shortcode in the schema
+--- @return table[] arguments {name, type, default}
+local function arguments_of(entry)
+  local out = {}
+  for index, argument in ipairs(type(entry.arguments) == 'table' and entry.arguments or {}) do
+    out[index] = { name = tostring(argument.name or index), type = argument.type, default = argument.default }
+  end
+  return out
+end
+
+--- Add the ids of a descriptor map, at any depth.
+--- @param out string[] list to add to
 --- @param descriptors any
 --- @param prefix string the start of each id
 local function declare(out, descriptors, prefix)
   for _, name in ipairs(names_of(descriptors)) do
     local descriptor = type(descriptors[name]) == 'table' and descriptors[name] or {}
     local id = prefix .. name
-    out[#out + 1] = { id = id, default = descriptor.default }
+    out[#out + 1] = id
     for _, alias in ipairs(aliases_of(descriptor)) do
-      out[#out + 1] = { id = id .. '@' .. tostring(alias), default = descriptor.default }
+      out[#out + 1] = id .. '@' .. tostring(alias)
     end
     while type(descriptor) == 'table' do
       declare(out, descriptor.properties, id .. '.')
@@ -63,11 +75,11 @@ local function declare(out, descriptors, prefix)
   end
 end
 
---- Every item that a schema declares.
+--- The id of every item that a schema declares.
 ---
 --- A positional argument has no alias, because a call never names it.
 --- @param loaded table the loaded schema
---- @return table[] items {id, default}, sorted by id
+--- @return string[] ids sorted
 function M.items(loaded)
   local out = {}
   declare(out, loaded.options, 'options.')
@@ -75,15 +87,12 @@ function M.items(loaded)
     declare(out, loaded.attributes[group], 'attributes.' .. group .. '.')
   end
   for _, class in ipairs(names_of(loaded.classes)) do
-    out[#out + 1] = { id = 'classes.' .. class }
+    out[#out + 1] = 'classes.' .. class
   end
   for _, name in ipairs(names_of(loaded.shortcodes)) do
     local entry = type(loaded.shortcodes[name]) == 'table' and loaded.shortcodes[name] or {}
-    for index, argument in ipairs(type(entry.arguments) == 'table' and entry.arguments or {}) do
-      out[#out + 1] = {
-        id = string.format('shortcodes.%s.arguments.%s', name, argument.name or index),
-        default = argument.default,
-      }
+    for _, argument in ipairs(arguments_of(entry)) do
+      out[#out + 1] = 'shortcodes.' .. name .. '.arguments.' .. argument.name
     end
     declare(out, entry.attributes, 'shortcodes.' .. name .. '.attributes.')
   end
@@ -94,21 +103,15 @@ function M.items(loaded)
   for _, format in ipairs(names_of(loaded.formats)) do
     declare(out, loaded.formats[format], 'formats.' .. format .. '.')
   end
-  table.sort(out, function(a, b) return a.id < b.id end)
+  table.sort(out)
   return out
 end
 
---- Whether a declared type names one of the given types.
-local function has_type(declared, wanted)
-  for _, name in ipairs(type(declared) == 'table' and declared or { declared }) do
-    if wanted[name] then
-      return true
-    end
-  end
-  return false
+--- Whether an item declares a numeric type.
+local function is_numeric(descriptor)
+  local types = types_of(descriptor)
+  return util.contains(types, 'number') or util.contains(types, 'integer')
 end
-
-local NUMERIC = { number = true, integer = true }
 
 --- A value as text, so that two spellings of one value compare equal.
 ---
@@ -117,18 +120,18 @@ local NUMERIC = { number = true, integer = true }
 --- when the item declares a numeric type, so the version `1.10` stays
 --- different from `1.1`.
 --- @param value any
---- @param declared any the `type` of the item
+--- @param descriptor table the item
 --- @return string
-local function as_text(value, declared)
+local function as_text(value, descriptor)
   if type(value) == 'table' then
     local parts = {}
     for _, key in ipairs(util.sorted_keys(value)) do
-      parts[#parts + 1] = string.format('%q:%s', tostring(key), as_text(value[key], nil))
+      parts[#parts + 1] = string.format('%q:%s', tostring(key), as_text(value[key], {}))
     end
     return '{' .. table.concat(parts, ',') .. '}'
   end
   local number = type(value) == 'number' and value
-    or (type(value) == 'string' and has_type(declared, NUMERIC) and tonumber(value))
+    or (type(value) == 'string' and is_numeric(descriptor) and tonumber(value))
   if number then
     return string.format('%q', tostring(math.tointeger(number) or number))
   end
@@ -146,13 +149,14 @@ end
 local function resolve(key, descriptors)
   local function exact(name) return name end
   local function hyphenated(name) return (name:gsub('_', '-')) end
+  local names = util.sorted_keys(descriptors)
   for _, spelling in ipairs({ exact, hyphenated }) do
-    for _, name in ipairs(util.sorted_keys(descriptors)) do
+    for _, name in ipairs(names) do
       if spelling(name) == spelling(key) then
         return name, name
       end
     end
-    for _, name in ipairs(util.sorted_keys(descriptors)) do
+    for _, name in ipairs(names) do
       for _, alias in ipairs(aliases_of(descriptors[name])) do
         if spelling(tostring(alias)) == spelling(key) then
           return name .. '@' .. tostring(alias), name
@@ -218,7 +222,7 @@ mark = function(values, descriptors, prefix, where, found)
     else
       local descriptor = type(descriptors[name]) == 'table' and descriptors[name] or {}
       local default = descriptor.default
-      if default == nil or as_text(value, descriptor.type) ~= as_text(default, descriptor.type) then
+      if default == nil or as_text(value, descriptor) ~= as_text(default, descriptor) then
         if mark_inside(value, descriptor, prefix .. name, where, found) or default ~= nil then
           add(found, prefix .. id, where)
           any = true
@@ -402,10 +406,8 @@ local function mark_calls(body, loaded, found)
     local entry = loaded.shortcodes and loaded.shortcodes[call.name]
     if type(entry) == 'table' then
       local prefix = 'shortcodes.' .. call.name
-      for index, argument in ipairs(type(entry.arguments) == 'table' and entry.arguments or {}) do
-        local name = tostring(argument.name or index)
-        mark({ [name] = call.args[index] }, { [name] = { type = argument.type, default = argument.default } },
-          prefix .. '.arguments.', true, found)
+      for index, argument in ipairs(arguments_of(entry)) do
+        mark({ [argument.name] = call.args[index] }, { [argument.name] = argument }, prefix .. '.arguments.', true, found)
       end
       mark(call.attributes, entry.attributes, prefix .. '.attributes.', true, found)
     end
@@ -504,15 +506,14 @@ local function add_formats(meta, names)
   end
 end
 
---- The items that a document sets to a value other than the default.
---- @param text string the document
+--- The items that a source sets to a value other than the default.
+--- @param source table from `frontmatter.parse`
 --- @param name string the extension name
 --- @param loaded table the loaded schema
 --- @param formats table<string, true>|nil formats that the project of the document names
 --- @return table<string, true|table<string, true>>|nil found by id: `true`, or the formats under which it is set
 --- @return string|nil error when the document cannot be read
-function M.uses(text, name, loaded, formats)
-  local source = frontmatter.parse(text)
+local function uses_of(source, name, loaded, formats)
   if source.err then
     return nil, source.err
   end
@@ -567,6 +568,16 @@ function M.uses(text, name, loaded, formats)
   return found, nil
 end
 
+--- The items that a document sets to a value other than the default.
+--- @param text string the document
+--- @param name string the extension name
+--- @param loaded table the loaded schema
+--- @return table<string, true|table<string, true>>|nil found as `uses_of` returns it
+--- @return string|nil error
+function M.uses(text, name, loaded)
+  return uses_of(frontmatter.parse(text), name, loaded)
+end
+
 --- The formats with a pattern that must match the output.
 --- @param spec table from `frontmatter.spec`
 --- @return table<string, true>
@@ -591,76 +602,17 @@ local function sets_check(own_run)
   return type(own_run) == 'table' and type(own_run.check) == 'string' and own_run.check:match('%S') ~= nil
 end
 
---- Whether a document asserts something about its output.
---- @param spec table from `frontmatter.spec`
---- @param own_run any the `run.extension-test` block of the file's own front matter
---- @return boolean
-function M.asserts(spec, own_run)
-  return next(asserting_formats(spec)) ~= nil or sets_check(own_run)
-end
-
---- The project file of a directory, relative to the tests directory.
---- @param tests string
---- @param directory string
---- @return string|nil
-local function project_file(tests, directory)
-  for _, name in ipairs(stage.PROJECT_FILES) do
-    local relative = directory .. '/' .. name
-    if util.exists(util.join(tests, relative)) then
-      return relative
-    end
-  end
-  return nil
-end
-
---- Group the test documents by the render that shows them.
----
---- A document outside a project case is a group of its own. A project case is
---- one group, and its assertions are those of `index.qmd` merged with the
---- project file, as the render layer reads them.
---- @param tests string|nil
---- @return table[] groups {leads, sources, project}
-local function group_documents(tests)
-  local groups, projects = {}, {}
-  for _, relative in ipairs(type(tests) == 'string' and documents.collect(tests) or {}) do
-    local file, directory
-    for slash in relative:gmatch('()/') do
-      directory = relative:sub(1, slash - 1)
-      file = project_file(tests, directory)
-      if file then
-        break
-      end
-    end
-    if not file then
-      groups[#groups + 1] = { leads = { relative }, sources = { relative } }
-    else
-      local group = projects[file]
-      if not group then
-        group = { leads = {}, sources = { file }, project = directory }
-        projects[file] = group
-        groups[#groups + 1] = group
-      end
-      group.sources[#group.sources + 1] = relative
-      if relative == directory .. '/index.qmd' then
-        group.leads = { file, relative }
-      end
-    end
-  end
-  return groups
-end
-
---- What a group of documents asserts.
---- @param leads string[] the documents that carry the `_quarto.tests` block
---- @param read function(relative) -> string
+--- What the documents that carry the `_quarto.tests` block assert.
+--- @param leads table[] files {relative, source}
 --- @return table|nil result {formats = asserting formats, all = whether a check runs, named = formats}
 --- @return string|nil note why a document cannot be read
-local function judge(leads, read)
+local function judge(leads)
   local result = { formats = {}, all = false, named = {} }
-  for _, relative in ipairs(leads) do
-    local source = frontmatter.parse(read(relative))
+  for _, lead in ipairs(leads) do
+    local source = lead.source
     local ok, doc = read_markdown(source.header)
     if source.err or not ok then
-      return nil, string.format('`%s` cannot be read (%s)', relative, source.err or tostring(doc))
+      return nil, string.format('`%s` cannot be read (%s)', lead.relative, source.err or tostring(doc))
     end
     local quarto = source.meta and source.meta._quarto
     local spec, problem = frontmatter.spec(type(quarto) == 'table' and quarto.tests or nil)
@@ -679,8 +631,54 @@ local function judge(leads, read)
   return result, nil
 end
 
---- Whether a use counts for a group.
---- @param where true|table<string, true> from `M.uses`
+--- The files of each render that asserts something.
+---
+--- The render layer decides what a test document and a project case are. The
+--- assertions of a project case are those of `index.qmd` merged with the
+--- project file, as the render layer reads them.
+--- @param tests string|nil
+--- @return table[] renders {result, files}, with `files` a list of {relative, source}
+--- @return string[] notes what cannot be read
+local function asserting_renders(tests)
+  local renders, notes = {}, {}
+  local function file(relative)
+    return { relative = relative, source = frontmatter.load(util.join(tests, relative)) or frontmatter.parse('') }
+  end
+  for _, entry in ipairs(type(tests) == 'string' and render.collect(tests) or {}) do
+    local files, leads = {}, {}
+    if entry.project then
+      for _, name in ipairs(stage.PROJECT_FILES) do
+        if #files == 0 and util.exists(util.join(tests, entry.relative, name)) then
+          files[1] = file(entry.relative .. '/' .. name)
+        end
+      end
+      for _, inner in ipairs(render.collect(util.join(tests, entry.relative))) do
+        if not inner.project then
+          files[#files + 1] = file(entry.relative .. '/' .. inner.relative)
+          if inner.relative == 'index.qmd' then
+            leads = { files[1], files[#files] }
+          end
+        end
+      end
+    else
+      files[1] = file(entry.relative)
+      leads = files
+    end
+    if #leads == 0 then
+      notes[#notes + 1] = string.format('the project `%s` has no `index.qmd`, so it covers nothing', entry.relative)
+    else
+      local result, note = judge(leads)
+      notes[#notes + 1] = note
+      if result then
+        renders[#renders + 1] = { result = result, files = files }
+      end
+    end
+  end
+  return renders, notes
+end
+
+--- Whether a use counts for a render.
+--- @param where true|table<string, true> from `uses_of`
 --- @param result table from `judge`
 --- @return boolean
 local function counts(where, result)
@@ -695,63 +693,24 @@ local function counts(where, result)
   return false
 end
 
---- Find the documents that cover each item.
---- @param ext table {name, schema}
---- @param tests string
---- @param covered table<string, string[]> the documents by item id, to add to
---- @return string[] notes what the check could not read
-local function find_cover(ext, tests, covered)
-  local notes = {}
-  local function read(relative)
-    local text = util.read_file(util.join(tests, relative)) or ''
-    if relative:match('%.ya?ml$') then
-      return '---\n' .. text:gsub('^\239\187\191', ''):gsub('^%s*%-%-%-[ \t]*\r?\n', '') .. '\n---\n'
-    end
-    return text
-  end
-  for _, group in ipairs(group_documents(tests)) do
-    if #group.leads == 0 then
-      notes[#notes + 1] = string.format('the project `%s` has no `index.qmd`, so it covers nothing', group.project)
-    else
-      local result, note = judge(group.leads, read)
-      notes[#notes + 1] = note
-      for _, relative in ipairs(result and group.sources or {}) do
-        local found, err = M.uses(read(relative), ext.name, ext.schema, result.named)
-        if err then
-          notes[#notes + 1] = string.format('`%s` cannot be read (%s)', relative, err)
-        end
-        for id, where in pairs(found or {}) do
-          if covered[id] and counts(where, result) then
-            covered[id][#covered[id] + 1] = relative
-          end
-        end
-      end
-    end
-  end
-  return notes
-end
-
 --- Read `coverage` from the project file of the tests directory.
 --- @param tests string|nil
 --- @param descriptors table the options of `test-schema.yml`
 --- @return table settings {exempt, problem, note}
 function M.settings(tests, descriptors)
   for _, name in ipairs(type(tests) == 'string' and stage.PROJECT_FILES or {}) do
-    local text = util.read_file(util.join(tests, name))
-    if text then
-      local parsed, err = schema._parse_yaml_text(text)
-      if not parsed then
-        return { exempt = {}, note = string.format('`%s` cannot be read (%s), so no exemption applies', name, err) }
+    local source = frontmatter.load(util.join(tests, name))
+    if source then
+      if source.err then
+        return { exempt = {}, note = string.format('`%s` cannot be read (%s), so no exemption applies', name, source.err) }
       end
-      local declared = frontmatter.own_options(parsed).coverage
+      local declared = frontmatter.own_options(source.meta).coverage
       local settings, problem = frontmatter.options({ ['extension-test'] = { coverage = declared } }, descriptors, name)
       local coverage = type(settings.coverage) == 'table' and settings.coverage or {}
-      if not problem then
-        -- The validator gives only a warning for an unknown key of a nested map.
-        for _, key in ipairs(util.sorted_keys(coverage)) do
-          if key ~= 'exempt' then
-            problem = string.format('`coverage.%s` is not a key of `coverage`, which has `exempt` only', key)
-          end
+      for _, key in ipairs(util.sorted_keys(coverage)) do
+        if key ~= 'exempt' then
+          problem = problem
+            or string.format('`coverage.%s` is not a key of `coverage`, which has `exempt` only', key)
         end
       end
       return { exempt = coverage.exempt or {}, problem = problem }
@@ -760,86 +719,122 @@ function M.settings(tests, descriptors)
   return { exempt = {} }
 end
 
---- A list of ids for a message.
-local function quoted(ids)
-  return '`' .. table.concat(ids, '`, `') .. '`'
-end
-
 --- Check that a test document uses each item of one extension.
 --- @param ext table {name, schema}
---- @param tests string the tests directory
---- @param settings table from `M.settings`, with the ids of every extension of
----   the repository in `known`, because the exemptions are one map for all of them
+--- @param ids string[] from `M.items`
+--- @param renders table[] from `asserting_renders`
+--- @param notes string[] what no extension can count
+--- @param exempt table<string, string>
 --- @param emit function(case)
-function M.check(ext, tests, settings, emit)
-  local id = 'conformance/coverage/' .. ext.name
-  local entry = { id = id, layer = 'conformance', status = 'pass' }
-  local function finish(status, reason, message)
-    entry.status = status
-    entry.failure = { stage = 'conformance', reason = reason, message = message }
-    emit(entry)
+local function check_extension(ext, ids, renders, notes, exempt, emit)
+  local case_id = 'conformance/coverage/' .. ext.name
+  local covered, unread = {}, {}
+  for _, id in ipairs(ids) do
+    covered[id] = {}
   end
-
-  if type(ext.schema) ~= 'table' then
-    finish('skip', 'no-usable-schema', 'no v2 `_schema.yml` to read the items from')
-    return
-  end
-  if settings.problem then
-    finish('fail', 'options-invalid', settings.problem)
-    return
-  end
-
-  local items, covered = M.items(ext.schema), {}
-  for _, item in ipairs(items) do
-    covered[item.id] = {}
-  end
-  local notes = find_cover(ext, tests, covered)
-  notes[#notes + 1] = settings.note
-  if #items > 0 then
-    entry.coverage = covered
-  end
-
-  local missing, stale, defects = {}, {}, {}
-  for _, item in ipairs(items) do
-    if #covered[item.id] == 0 and settings.exempt[item.id] == nil then
-      missing[#missing + 1] = item.id
-    end
-  end
-  for _, exempted in ipairs(util.sorted_keys(settings.exempt)) do
-    if not covered[exempted] then
-      if not (settings.known or {})[exempted] then
-        stale[#stale + 1] = string.format('`%s` is exempt, and the schema does not declare it', exempted)
+  for _, group in ipairs(renders) do
+    for _, file in ipairs(group.files) do
+      local found, err = uses_of(file.source, ext.name, ext.schema, group.result.named)
+      if err then
+        unread[#unread + 1] = string.format('`%s` cannot be read (%s)', file.relative, err)
       end
-    elseif #covered[exempted] > 0 then
-      stale[#stale + 1] = string.format('`%s` is exempt, and `%s` covers it', exempted, covered[exempted][1])
-    elseif tostring(settings.exempt[exempted]):match('^defect:') then
-      defects[#defects + 1] = string.format('`%s` is not tested, %s', exempted, settings.exempt[exempted])
+      for id, where in pairs(found or {}) do
+        if covered[id] and counts(where, group.result) then
+          covered[id][#covered[id] + 1] = file.relative
+        end
+      end
     end
   end
 
-  local messages = {}
-  if #stale > 0 then
-    messages[#messages + 1] = table.concat(stale, '; ')
+  local messages, missing, defects = {}, {}, {}
+  for _, id in ipairs(ids) do
+    local reason = exempt[id]
+    if #covered[id] == 0 then
+      if reason == nil then
+        missing[#missing + 1] = id
+      elseif tostring(reason):match('^defect:') then
+        defects[#defects + 1] = string.format('`%s` is not tested, %s', id, reason)
+      end
+    elseif reason ~= nil then
+      messages[#messages + 1] = string.format('`%s` is exempt, and `%s` covers it', id, covered[id][1])
+    end
   end
+
+  local entry = { id = case_id, layer = 'conformance', status = 'pass', coverage = #ids > 0 and covered or nil }
+  local reason = #messages > 0 and 'stale-exemption' or 'not-covered'
   if #missing > 0 then
-    messages[#messages + 1] = 'no test document that asserts something sets ' .. quoted(missing)
-      .. ' to a value other than the default'
+    messages[#messages + 1] = 'no test document that asserts something sets `' .. table.concat(missing, '`, `')
+      .. '` to a value other than the default'
   end
   if #messages > 0 then
-    for _, note in ipairs(notes) do
-      messages[#messages + 1] = note
-    end
-    finish('fail', #stale > 0 and 'stale-exemption' or 'not-covered', table.concat(messages, '; '))
-  else
-    emit(entry)
+    table.move(notes, 1, #notes, #messages + 1, messages)
+    table.move(unread, 1, #unread, #messages + 1, messages)
+    entry.status = 'fail'
+    entry.failure = {
+      stage = 'conformance',
+      reason = reason,
+      message = table.concat(messages, '; '),
+    }
   end
+  emit(entry)
   if #defects > 0 then
     emit({
-      id = id .. '/defect',
+      id = case_id .. '/defect',
       layer = 'conformance',
       status = 'pass',
       diagnostics = { warnings = defects, errors = {} },
     })
+  end
+end
+
+--- Check the coverage of every extension of a repository.
+---
+--- The exemptions are one map for the repository, so a fault of the map itself
+--- gives one case, `conformance/coverage-exemptions`.
+--- @param extensions table[] each {name, schema}
+--- @param tests string|nil the tests directory
+--- @param settings table from `M.settings`
+--- @param emit function(case)
+function M.run(extensions, tests, settings, emit)
+  local function outcome(id, status, reason, message)
+    emit({
+      id = id,
+      layer = 'conformance',
+      status = status,
+      failure = { stage = 'conformance', reason = reason, message = message },
+    })
+  end
+  if settings.problem then
+    outcome('conformance/coverage-exemptions', 'fail', 'options-invalid', settings.problem)
+    return
+  end
+
+  local renders, notes = asserting_renders(tests)
+  notes[#notes + 1] = settings.note
+  local declared, usable = {}, false
+  for _, ext in ipairs(extensions) do
+    if type(ext.schema) ~= 'table' then
+      outcome('conformance/coverage/' .. ext.name, 'skip', 'no-usable-schema',
+        'no v2 `_schema.yml` to read the items from')
+    else
+      usable = true
+      local ids = M.items(ext.schema)
+      for _, id in ipairs(ids) do
+        declared[id] = true
+      end
+      check_extension(ext, ids, renders, notes, settings.exempt, emit)
+    end
+  end
+
+  local unknown = {}
+  for _, id in ipairs(usable and util.sorted_keys(settings.exempt) or {}) do
+    if not declared[id] then
+      unknown[#unknown + 1] = id
+    end
+  end
+  if #unknown > 0 then
+    outcome('conformance/coverage-exemptions', 'fail', 'stale-exemption',
+      'no `_schema.yml` declares the exempt `' .. table.concat(unknown, '`, `') .. '`')
   end
 end
 

@@ -965,8 +965,6 @@ function M.run(options, emit)
       'the framework cannot read its own test descriptors: ' .. tostring(test_err),
       'discover', 'harness-error'))
   end
-  local coverage_settings = coverage.settings(options.tests, test_schema and test_schema.options or {})
-  coverage_settings.known = {}
 
   for _, ext in ipairs(extensions) do
     ext.manifest = check_manifest(ext, manifest_schema, emit)
@@ -974,13 +972,9 @@ function M.run(options, emit)
     ext.dependencies = check_dependencies(ext, dependencies_schema, emit)
     M.check_strict_yaml(ext, emit)
     documents.check(ext, options.tests, emit)
-    for _, item in ipairs(ext.schema and coverage.items(ext.schema) or {}) do
-      coverage_settings.known[item.id] = true
-    end
   end
-  for _, ext in ipairs(extensions) do
-    coverage.check(ext, options.tests, coverage_settings, emit)
-  end
+  coverage.run(extensions, options.tests,
+    coverage.settings(options.tests, test_schema and test_schema.options or {}), emit)
 
   return extensions
 end
