@@ -1,0 +1,11 @@
+---
+title: One output folder for two formats
+_quarto:
+  tests:
+    html:
+      ensureFileRegexMatches:
+        - ["jobs-ok"]
+    typst:
+---
+
+{{< jobs world >}}

@@ -14,6 +14,7 @@ local cli = require('cli')
 local log = require('log')
 local assertions = require('assert')
 local check = require('check')
+local pool = require('pool')
 local vocabulary = require('vocabulary')
 
 local M = {}
@@ -394,10 +395,11 @@ end
 ---
 --- The plan copies `context`, because `M.execute` reuses that table for the
 --- next document. It reads nothing that a render can change: `prepare` does.
---- @param context table {tests, log_dir, settings, exhaustive, check, document, inspected, layer, output_files, output_dir, fallback_output_file, support_dir}
+--- @param context table {tests, log_dir, settings, exhaustive, check, document, inspected, layer, output_files, output_dir, fallback_output_file, support_dir, run_warnings}
 --- @param target table a format entry from `frontmatter.spec`
---- @return table planned the fields of `context`, plus {target, format, id, log_path, console_path, check_log_path, output_file, output_is_typ, is_typst, keeps_typ}
-local function plan(context, target)
+--- @param round integer|nil position of the format in its document
+--- @return table planned the fields of `context`, plus {target, format, round, id, log_path, console_path, check_log_path, output_file, outputs, output_is_typ, is_typst, keeps_typ}
+local function plan(context, target, round)
   context.sequence = (context.sequence or 0) + 1
   local planned = {}
   for key, value in pairs(context) do
@@ -407,6 +409,7 @@ local function plan(context, target)
   local document, format = context.document, target.name
   planned.target = target
   planned.format = format
+  planned.round = round or 1
   planned.layer = context.layer or 'render'
   planned.id = string.format('%s/%s/%s', planned.layer, document.relative:gsub('%.qmd$', ''), format)
   -- The slug is lossy, so `a/b/html` and `a-b/html` would share a file.
@@ -419,6 +422,10 @@ local function plan(context, target)
   local output_file = context.output_files[format] or context.fallback_output_file
   local base = format:match('([^%-]+)$') or format
   planned.output_file = output_file
+  -- A project writes inside its own directory, so it shares no output with
+  -- another case.
+  planned.outputs = not document.project
+    and M.output_candidates(context.tests, document, format, output_file, context.output_dir) or {}
   planned.output_is_typ = type(output_file) == 'string' and output_file:match('%.typ$') ~= nil
   planned.is_typst = base == 'typst' or planned.output_is_typ
   planned.keeps_typ = base == 'typst' and not planned.output_is_typ
@@ -701,23 +708,140 @@ local function grade(planned, result)
   return case
 end
 
+--- Exposed so the tests can make a batch.
+M.plan = plan
+
+--- The formats whose render compiles Sass, and so creates the Sass cache.
+local SASS_FORMATS = { html = true, revealjs = true, dashboard = true }
+
+--- Split planned cases into the batches that can render at the same time.
+---
+--- One job gives one case per batch, in order. With more, the first HTML
+--- render runs alone, because renders that create the Sass cache together
+--- lock it. A round then holds the same format position of every document, so
+--- two formats of one document never render together. A case that can write
+--- the same file as an earlier one of its round runs alone after that round,
+--- once the earlier output has been read.
+--- @param plans table[] from `plan`, in document and format order
+--- @param jobs integer
+--- @return table[][] batches
+function M.batches(plans, jobs)
+  local batches = {}
+  if jobs == 1 then
+    for index, planned in ipairs(plans) do
+      batches[index] = { planned }
+    end
+    return batches
+  end
+
+  local warm_up
+  for _, planned in ipairs(plans) do
+    if SASS_FORMATS[planned.format:match('([^%-]+)$')] then
+      warm_up = planned
+      batches[1] = { planned }
+      break
+    end
+  end
+
+  local rounds, last = {}, 0
+  for _, planned in ipairs(plans) do
+    if planned ~= warm_up then
+      rounds[planned.round] = rounds[planned.round] or {}
+      table.insert(rounds[planned.round], planned)
+      last = math.max(last, planned.round)
+    end
+  end
+  for number = 1, last do
+    local together, alone, taken = {}, {}, {}
+    for _, planned in ipairs(rounds[number] or {}) do
+      local clash = false
+      for _, path in ipairs(planned.outputs) do
+        -- Two names that differ only in case are one file on some systems.
+        local key = pandoc.path.normalize(path):lower()
+        -- One case can list a path twice, so its own claim is no clash.
+        clash = clash or (taken[key] or planned) ~= planned
+        taken[key] = taken[key] or planned
+      end
+      if clash then
+        alone[#alone + 1] = { planned }
+      else
+        together[#together + 1] = planned
+      end
+    end
+    if #together > 0 then
+      batches[#batches + 1] = together
+    end
+    table.move(alone, 1, #alone, #batches + 1, batches)
+  end
+  return batches
+end
+
+--- Whether a render failed because another one held a Quarto cache.
+--- @param result table {code, output, elapsed}
+--- @return boolean
+local function is_locked(result)
+  return result.code ~= 0 and result.output:find('database is locked', 1, true) ~= nil
+end
+
+--- Render a batch of cases together, then judge them one at a time.
+---
+--- With more than one job, a render that finds a Quarto cache locked runs
+--- again alone, once. Its warning is added after the case is judged, so it
+--- cannot fail the case. Each case is also set on its plan as soon as it is
+--- judged, so an error in a later one does not lose it.
+--- @param batch table[] from `M.batches`
+--- @param jobs integer
+--- @param run function|nil replaces `pool.run`
+--- @return table[] cases, in the order of the batch
+function M.run_batch(batch, jobs, run)
+  run = run or pool.run
+  local commands, rendered = {}, {}
+  for _, planned in ipairs(batch) do
+    local command, refused = prepare(planned)
+    planned.case = refused
+    if command then
+      commands[#commands + 1] = command
+      rendered[#rendered + 1] = planned
+    end
+  end
+
+  if #rendered > 0 then
+    local dir = util.join(rendered[1].log_dir, 'pool')
+    local results, ran_again = run(commands, jobs, dir), {}
+    if jobs > 1 then
+      for index, planned in ipairs(rendered) do
+        if is_locked(results[index]) then
+          local command = prepare(planned)
+          results[index] = run({ command }, 1, dir)[1]
+          ran_again[index] = true
+        end
+      end
+    end
+    for index, planned in ipairs(rendered) do
+      local case = grade(planned, results[index])
+      if ran_again[index] then
+        table.insert(case.diagnostics.warnings, 'the render ran again, because the Quarto cache was locked')
+      end
+      planned.case = case
+    end
+  end
+
+  local cases = {}
+  for index, planned in ipairs(batch) do
+    cases[index] = planned.case
+  end
+  return cases
+end
+
 --- Render one document to one format and judge the result.
+---
+--- Exposed so the tests can drive the one place a refused path is judged.
 --- @param context table see `plan`
 --- @param target table a format entry from `frontmatter.spec`
 --- @return table case
-local function render_one(context, target)
-  local planned = plan(context, target)
-  local command, refused = prepare(planned)
-  if not command then
-    return refused
-  end
-  local started = os.time()
-  local code, output = util.capture(command)
-  return grade(planned, { code = code, output = output, elapsed = os.time() - started })
+function M.render_one(context, target)
+  return M.run_batch({ plan(context, target) }, 1)[1]
 end
-
---- Exposed so the tests can drive the one place a refused path is judged.
-M.render_one = render_one
 
 --- Grade a render whose output could not be found.
 ---
@@ -916,28 +1040,28 @@ function M.project_check(tests)
   return nil
 end
 
---- Render a list of documents and judge each result.
+--- Inspect every document and plan its cases, in document and format order.
 ---
---- Staging is the caller's responsibility, so the smoke layer can generate
---- documents into an already-staged project rather than staging twice.
+--- A case that needs no render, such as a skipped document, is added as it
+--- is. The entries go into a table of the caller, so the ones made before an
+--- error are not lost.
 --- @param options table
 --- @param documents table[]
 --- @param descriptors table `run.extension-test` descriptors
 --- @param layer string which layer the cases belong to
---- @param emit function(case)
-function M.execute(options, documents, descriptors, layer, emit)
-  local log_dir = util.join(options.tests, '_results', 'logs')
-  -- Quarto creates the parent of `--log` itself, but a run whose log cannot be
-  -- written loses the log rule silently, so it is not left to undocumented
-  -- behaviour.
-  pcall(pandoc.system.make_directory, log_dir, true)
+--- @param log_dir string
+--- @param entries table[] filled with plans, and with `{case}` for a case that needs no render
+local function plan_documents(options, documents, descriptors, layer, log_dir, entries)
   local context = { tests = options.tests, log_dir = log_dir }
+  local function add(case)
+    entries[#entries + 1] = { case = case }
+  end
 
   for _, document in ipairs(documents) do
     local base_id = layer .. '/' .. document.relative:gsub('%.qmd$', '')
     local stem = pandoc.path.filename(document.relative):gsub('%.qmd$', '')
-    local function emit_document(status, stage_name, reason, message, warnings)
-      emit({
+    local function add_document(status, stage_name, reason, message, warnings)
+      add({
         id = base_id,
         layer = layer,
         status = status,
@@ -953,7 +1077,7 @@ function M.execute(options, documents, descriptors, layer, emit)
     if document.project then
       local main, main_err = M.project_main(document.absolute)
       if not main then
-        emit_document('fail', 'inspect', 'inspect-failed', main_err)
+        add_document('fail', 'inspect', 'inspect-failed', main_err)
         goto continue
       end
       inspected, inspect_cwd = main, document.absolute
@@ -961,14 +1085,14 @@ function M.execute(options, documents, descriptors, layer, emit)
 
     local info, inspect_err = cli.inspect(inspected, inspect_cwd)
     if not info then
-      emit_document('fail', 'inspect', 'inspect-failed', inspect_err)
+      add_document('fail', 'inspect', 'inspect-failed', inspect_err)
       goto continue
     end
 
     do
       local spec, problem = frontmatter.spec(info.tests)
       if problem then
-        emit_document('fail', 'discover', 'front-matter-invalid', problem)
+        add_document('fail', 'discover', 'front-matter-invalid', problem)
         goto continue
       end
       local run_warnings = frontmatter.unknown_run_keys(spec.run)
@@ -984,12 +1108,12 @@ function M.execute(options, documents, descriptors, layer, emit)
       end
       local reason = frontmatter.skip_reason(spec.run)
       if reason then
-        emit_document('skip', 'discover', 'skipped', reason, run_warnings)
+        add_document('skip', 'discover', 'skipped', reason, run_warnings)
         goto continue
       end
       local settings, options_err = frontmatter.options(spec.run, descriptors, stem)
       if options_err then
-        emit_document('fail', 'inspect', 'options-invalid', options_err, run_warnings)
+        add_document('fail', 'inspect', 'options-invalid', options_err, run_warnings)
         goto continue
       end
       local exhaustive = settings.warnings == 'exhaustive' and not document.ignores_exhaustive
@@ -1002,7 +1126,7 @@ function M.execute(options, documents, descriptors, layer, emit)
           end
         end
         if not has_no_errors then
-          emit_document('fail', 'inspect', 'options-invalid',
+          add_document('fail', 'inspect', 'options-invalid',
             '`warnings: exhaustive` needs `noErrors` on at least one format, because q2 allows an expected warning only there',
             run_warnings)
           goto continue
@@ -1024,6 +1148,7 @@ function M.execute(options, documents, descriptors, layer, emit)
       context.exhaustive = exhaustive
       context.check = document.origin == 'tests' and settings.check or nil
       context.layer = layer
+      context.run_warnings = run_warnings
       -- The names `quarto inspect` gives for the document of a project are
       -- those of a single render of that document, not of the project.
       if document.project then
@@ -1038,9 +1163,9 @@ function M.execute(options, documents, descriptors, layer, emit)
         context.fallback_output_file = M.fallback_output_file(document.absolute)
         context.support_dir = nil
       end
-      for _, target in ipairs(targets) do
+      for round, target in ipairs(targets) do
         if target.problem then
-          emit({
+          add({
             id = base_id .. '/' .. target.name,
             layer = layer,
             status = 'fail',
@@ -1049,16 +1174,75 @@ function M.execute(options, documents, descriptors, layer, emit)
             failure = { stage = 'discover', reason = target.problem.reason, message = target.problem.message },
           })
         else
-          local case = render_one(context, target)
-          for _, warning in ipairs(run_warnings) do
-            table.insert(case.diagnostics.warnings, warning)
-          end
-          emit(case)
+          entries[#entries + 1] = plan(context, target, round)
         end
       end
     end
 
     ::continue::
+  end
+end
+
+--- Render a list of documents and judge each result.
+---
+--- Every document is inspected before the first render, so no render runs
+--- while Quarto creates the project cache. A case is emitted once every
+--- earlier one is, so the order does not depend on the number of jobs.
+---
+--- Staging is the caller's responsibility, so the smoke layer can generate
+--- documents into an already-staged project rather than staging twice.
+--- @param options table
+--- @param documents table[]
+--- @param descriptors table `run.extension-test` descriptors
+--- @param layer string which layer the cases belong to
+--- @param emit function(case)
+function M.execute(options, documents, descriptors, layer, emit)
+  local log_dir = util.join(options.tests, '_results', 'logs')
+  -- Quarto creates the parent of `--log` itself, but a run whose log cannot be
+  -- written loses the log rule silently, so it is not left to undocumented
+  -- behaviour.
+  pcall(pandoc.system.make_directory, log_dir, true)
+
+  local entries, emitted = {}, 0
+  local function emit_entry(entry)
+    for _, warning in ipairs(entry.run_warnings or {}) do
+      table.insert(entry.case.diagnostics.warnings, warning)
+    end
+    emit(entry.case)
+  end
+  local function emit_ready()
+    while entries[emitted + 1] and entries[emitted + 1].case do
+      emitted = emitted + 1
+      emit_entry(entries[emitted])
+    end
+  end
+
+  -- The documents planned before an error still run, and every case that is
+  -- ready is emitted before the error is raised again.
+  local planned_ok, plan_error = pcall(plan_documents, options, documents, descriptors, layer, log_dir, entries)
+  local ran_ok, run_error = pcall(function()
+    local plans = {}
+    for _, entry in ipairs(entries) do
+      if not entry.case then
+        plans[#plans + 1] = entry
+      end
+    end
+    emit_ready()
+    for _, batch in ipairs(M.batches(plans, options.jobs)) do
+      M.run_batch(batch, options.jobs)
+      emit_ready()
+    end
+  end)
+  if not ran_ok then
+    for index = emitted + 1, #entries do
+      if entries[index].case then
+        emit_entry(entries[index])
+      end
+    end
+    error(run_error, 0)
+  end
+  if not planned_ok then
+    error(plan_error, 0)
   end
 end
 

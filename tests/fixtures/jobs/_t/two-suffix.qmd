@@ -1,0 +1,17 @@
+---
+title: Two formats with one output name
+format:
+  html: default
+  revealjs: default
+_quarto:
+  tests:
+    html:
+      ensureFileRegexMatches:
+        - ["jobs-ok", "quarto-html/quarto.js"]
+        - ["Reveal.initialize"]
+    revealjs:
+      ensureFileRegexMatches:
+        - ["jobs-ok", "Reveal.initialize"]
+---
+
+{{< jobs world >}}
