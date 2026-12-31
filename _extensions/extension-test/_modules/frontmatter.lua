@@ -260,22 +260,70 @@ function M.skip_reason(run, probe)
   return nil
 end
 
+--- Split a document into its front matter and its body.
+---
+--- The front matter is read with the YAML reader of the runner, which drops a
+--- key that has no value.
+--- @param text string
+--- @return table source {header, body, meta, err}: the front matter with its
+---   `---` lines, the rest, the parsed front matter, and why it cannot be parsed
+function M.parse(text)
+  local whole = text:gsub('^\239\187\191', '') .. '\n'
+  local block, after = whole:match('^%-%-%-[ \t]*\r?\n(.-)\r?\n%-%-%-%s*\r?\n()')
+  if not block then
+    block, after = whole:match('^%-%-%-[ \t]*\r?\n(.-)\r?\n%.%.%.%s*\r?\n()')
+  end
+  if not block then
+    return { header = '', body = whole }
+  end
+  local ok, parsed, err = pcall(schema._parse_yaml_text, block)
+  local source = { header = '---\n' .. block .. '\n---\n\n', body = whole:sub(after) }
+  if ok and type(parsed) == 'table' then
+    source.meta = parsed
+  else
+    source.err = tostring(ok and err or parsed)
+  end
+  return source
+end
+
 --- The front matter of a document, read from the file itself.
 --- @param path string
 --- @return table|nil
-local function read_front_matter(path)
+function M.front_matter(path)
   local text = util.read_file(path)
-  if not text then
-    return nil
+  return text and M.parse(text).meta or nil
+end
+
+--- The `_quarto.tests.run.extension-test` block of parsed YAML.
+--- @param parsed any
+--- @return table block empty when there is none
+function M.own_options(parsed)
+  local block = parsed
+  for _, key in ipairs({ '_quarto', 'tests', 'run', 'extension-test' }) do
+    block = type(block) == 'table' and block[key] or nil
   end
-  local body = text:gsub('^\239\187\191', '')
-  local block = body:match('^%-%-%-\r?\n(.-)\r?\n%-%-%-%s*\r?\n')
-    or body:match('^%-%-%-\r?\n(.-)\r?\n%.%.%.%s*\r?\n')
-  if not block then
-    return nil
+  return type(block) == 'table' and block or {}
+end
+
+--- Why the options that a file sets itself are refused.
+---
+--- `coverage` describes the whole test suite. `quarto inspect` merges the
+--- value of `tests/_quarto.yml` into every document, so only the file itself
+--- shows who set it.
+--- @param path string a document, or the project file of a project case
+--- @return string|nil problem
+function M.own_problem(path)
+  local parsed
+  if path:match('%.ya?ml$') then
+    parsed = schema._parse_yaml_text(util.read_file(path) or '')
+  else
+    parsed = M.front_matter(path)
   end
-  local ok, parsed = pcall(schema._parse_yaml_text, block)
-  return ok and type(parsed) == 'table' and parsed or nil
+  if M.own_options(parsed).coverage ~= nil then
+    return string.format('`%s` sets `coverage`, which only `_quarto.yml` of the tests directory can set',
+      pandoc.path.filename(path))
+  end
+  return nil
 end
 
 --- The top-level `output-file` of a document, read from its front matter.
@@ -285,7 +333,7 @@ end
 --- @param path string
 --- @return string|nil
 function M.document_output_file(path)
-  local parsed = read_front_matter(path)
+  local parsed = M.front_matter(path)
   local value = parsed and parsed['output-file'] or nil
   if type(value) == 'string' and value ~= '' then
     return value
@@ -297,7 +345,7 @@ end
 --- @param path string
 --- @return boolean
 function M.declares_tests(path)
-  local parsed = read_front_matter(path)
+  local parsed = M.front_matter(path)
   return parsed ~= nil and type(parsed._quarto) == 'table' and parsed._quarto.tests ~= nil
 end
 

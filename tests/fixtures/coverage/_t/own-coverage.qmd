@@ -1,0 +1,16 @@
+---
+title: "Coverage in a document"
+format: html
+_quarto:
+  tests:
+    run:
+      extension-test:
+        coverage:
+          exempt:
+            options.box: "Not allowed here."
+    html:
+      ensureFileRegexMatches:
+        - ["Coverage"]
+---
+
+A document cannot set `coverage`.

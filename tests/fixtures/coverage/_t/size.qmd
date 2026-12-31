@@ -1,0 +1,16 @@
+---
+title: "Size"
+format: html
+filters:
+  - covered
+extensions:
+  covered:
+    size: 2
+_quarto:
+  tests:
+    html:
+      ensureFileRegexMatches:
+        - ["covered-size-2"]
+---
+
+The filter writes the size.

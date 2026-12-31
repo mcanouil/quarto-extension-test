@@ -42,3 +42,15 @@ options:
     type: string
     pattern: "\\S"
     description: "A shell command that runs after the assertions of each format pass."
+
+  coverage:
+    type: object
+    additionalProperties: false
+    description: "The settings of the coverage case. Allowed in `tests/_quarto.yml` only."
+    properties:
+      exempt:
+        type: object
+        description: "The items that no test document covers, each with the reason."
+        additionalProperties:
+          type: string
+          pattern: "\\S"

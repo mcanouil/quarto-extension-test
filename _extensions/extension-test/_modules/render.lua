@@ -181,6 +181,20 @@ function M.project_main(dir)
   return util.join(dir, inputs[1]), nil
 end
 
+--- Why the options that the files of a document set themselves are refused.
+--- @param document table from `M.discover`
+--- @param main string absolute path of the document that carries the block
+--- @return string|nil problem
+local function own_problem(document, main)
+  local problem = frontmatter.own_problem(main)
+  if document.project then
+    for _, name in ipairs(stage.PROJECT_FILES) do
+      problem = problem or frontmatter.own_problem(util.join(document.absolute, name))
+    end
+  end
+  return problem
+end
+
 --- Why `q2 call test` cannot judge a document, or nil when it can.
 --- @param options table
 --- @param document table from `M.discover`
@@ -203,6 +217,7 @@ local function q2_reason(options, document, descriptors)
   end
   local stem = pandoc.path.filename(document.relative):gsub('%.qmd$', '')
   local settings, options_err = frontmatter.options(spec.run, descriptors, stem)
+  options_err = options_err or own_problem(document, document.absolute)
   if options_err then
     return '`run.extension-test` does not validate: ' .. options_err
   end
@@ -938,6 +953,7 @@ function M.execute(options, documents, descriptors, layer, emit)
         goto continue
       end
       local settings, options_err = frontmatter.options(spec.run, descriptors, stem)
+      options_err = options_err or own_problem(document, inspected)
       if options_err then
         emit_document('fail', 'inspect', 'options-invalid', options_err, run_warnings)
         goto continue

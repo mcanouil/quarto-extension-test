@@ -36,7 +36,7 @@ It exits non-zero when a case fails, writes TAP to standard output, and writes J
 To run the render cases of some test documents only, pass `--filter` with a glob such as `'deck/chrome-*'`.
 See [Filter](https://m.canouil.dev/quarto-extension-test/reference.html#filter).
 
-Write your own cases as `tests/*.qmd`, each with a `_quarto.tests` block in its front matter, as q2 `quarto call test` reads it. A directory under `tests/` with its own `_quarto.yml`, such as a book, runs as one case. A repository with none still gets the conformance and smoke layers.
+Write your own cases as `tests/*.qmd`, each with a `_quarto.tests` block in its front matter, as q2 `quarto call test` reads it. A directory under `tests/` with its own `_quarto.yml`, such as a book, runs as one case. A repository with none still gets the conformance and smoke layers, but the conformance layer fails until a test uses each option that `_schema.yml` declares. See [Coverage](https://m.canouil.dev/quarto-extension-test/reference.html#coverage).
 
 Put Lua unit tests in `tests/unit/*_test.lua`. Each file returns a table of named cases, and the `unit` layer runs each file in a process of its own.
 

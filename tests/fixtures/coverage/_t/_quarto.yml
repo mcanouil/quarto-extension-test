@@ -1,0 +1,12 @@
+project:
+  type: default
+  output-dir: _output
+
+_quarto:
+  tests:
+    run:
+      extension-test:
+        coverage:
+          exempt:
+            options.groups[].name: "A nested key, which shows that the reader accepts it."
+            options.on: "defect: the option has no effect."

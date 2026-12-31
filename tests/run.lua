@@ -22,6 +22,7 @@ local values = require('values')
 local emit = require('emit')
 local report = require('report')
 local conformance = require('conformance')
+local coverage = require('coverage')
 local vocabulary = require('vocabulary')
 local log = require('log')
 local cli = require('cli')
@@ -2755,6 +2756,340 @@ do
     'skip no-usable-schema', 'an extension with no schema skips the document check')
   equal(outcome(run_fixture('clean', '--layer conformance'), 'conformance/document-options/clean'),
     'skip no-documents', 'a tests directory with no document skips the document check')
+end
+
+io.stdout:write('# coverage\n')
+
+do
+  local function load(name)
+    return schema.load_schema(util.join(FIXTURES, 'coverage/_extensions/' .. name .. '/_schema.yml'))
+  end
+  local loaded, keyed = load('covered'), load('keyed')
+
+  local function list_equal(actual, expected, description)
+    equal(table.concat(actual, ' '), table.concat(expected, ' '), description)
+  end
+  local function ids(items)
+    local out = {}
+    for _, item in ipairs(items) do
+      out[#out + 1] = item.id
+    end
+    return out
+  end
+  local function used_text(text, name, with)
+    local found, err = coverage.uses(text, name or 'covered', with or loaded)
+    return found and util.sorted_keys(found) or { 'error', tostring(err) }
+  end
+  local function used(yaml, name, with)
+    return used_text('---\n' .. yaml .. '\n---\n', name, with)
+  end
+  local function used_body(body)
+    return used_text(body .. '\n')
+  end
+
+  list_equal(ids(coverage.items(loaded)), {
+    'attributes.covered.level', 'cells.covered.scale', 'classes.covered',
+    'formats.covered-html.logo',
+    'options.box', 'options.box.colour', 'options.enabled',
+    'options.groups', 'options.groups[].name', 'options.size',
+    'shortcodes.mark.arguments.text', 'shortcodes.mark.attributes.tone',
+    'shortcodes.mark.attributes.tone@shade',
+  }, 'every declared item has an id')
+
+  -- Values.
+  list_equal(used('extensions: {covered: {size: 1}}'), {}, 'the default as a number is not a use')
+  list_equal(used('extensions: {covered: {size: "1"}}'), {}, 'the default as a string is not a use')
+  list_equal(used('extensions: {covered: {size: 2}}'), { 'options.size' }, 'another value is a use')
+  list_equal(used('extensions: {covered: {enabled: true}}'), {}, 'a boolean default is not a use')
+  list_equal(used('extensions: {covered: {enabled: false}}'), { 'options.enabled' }, 'the other boolean is a use')
+  list_equal(used('extensions: {covered: {box: {colour: red}}}'), { 'options.box', 'options.box.colour' },
+    'a property covers its parent')
+  list_equal(used('extensions: {covered: {groups: [{name: a}]}}'), { 'options.groups', 'options.groups[].name' },
+    'a property of an array item covers the array')
+  list_equal(used('extensions: {covered: {box: {}, groups: []}}'), {}, 'an empty value is not a use')
+  list_equal(used('extensions: {other: {size: 2}}'), {}, 'an option of another extension is not a use')
+  do
+    local defaults = { options = {
+      list = { type = 'array', default = { 'a', 'b' } },
+      map = { type = 'object', default = { x = 1, y = 'z' } },
+      parent = { type = 'object', properties = { child = { type = 'integer', default = 3 } } },
+      version = { type = 'string', default = '1.1' },
+      ['long-name'] = { type = 'string', aliases = { 'short' } },
+    } }
+    local function values(yaml)
+      return used('extensions: {x: {' .. yaml .. '}}', 'x', defaults)
+    end
+    list_equal(values('list: [a, b], map: {y: z, x: 1}, parent: {child: 3}'), {},
+      'a structured default is not a use, whatever the order of its keys')
+    list_equal(values('list: [b, a], map: {y: z}'), { 'options.list', 'options.map' },
+      'a structured value that differs from the default is a use')
+    list_equal(values('list: []'), { 'options.list' }, 'an empty list is a use when the default is not empty')
+    list_equal(values('version: "1.10"'), { 'options.version' }, 'a numeric string stays a string for a string option')
+    list_equal(values('long_name: a'), { 'options.long-name' }, 'an underscore counts as a hyphen')
+    list_equal(values('short: a'), { 'options.long-name@short' }, 'an alias of an option covers the alias only')
+  end
+
+  -- Places.
+  list_equal(used('format: {html: {extensions: {covered: {size: 2}}}}'), { 'options.size' },
+    'an option under a format counts')
+  equal(coverage.uses('---\nformat: {html: {extensions: {covered: {size: 2}}}}\n---\n', 'covered', loaded)
+    ['options.size'].html, true, 'an option under a format names the format')
+  equal(coverage.uses('---\nextensions: {covered: {size: 2}}\n---\n', 'covered', loaded)['options.size'], true,
+    'an option at the top level holds for every format')
+  list_equal(used('format: covered-html\nlogo: a.svg'), { 'formats.covered-html.logo' },
+    'a format option at the top level counts')
+  list_equal(used('format: {covered-html: {logo: a.svg}}'), { 'formats.covered-html.logo' },
+    'a format option under its format counts')
+  list_equal(used('format:\n  covered-html:\nlogo: a.svg'), { 'formats.covered-html.logo' },
+    'a format key with no value names the format')
+  list_equal(used('format: html\nlogo: a.svg'), {}, 'only with that format')
+  list_equal(used('keyed-options: {on: false}', 'keyed', keyed), { 'options.on' }, 'the options key is read')
+  list_equal(used('format: {revealjs: {keyed-options: {on: false}}}', 'keyed', keyed), { 'options.on' },
+    'the options key is read under a format')
+  list_equal(used('extensions: {keyed: {on: false}}', 'keyed', keyed), {},
+    'with an options key, `extensions.<name>` is not read')
+
+  -- Elements.
+  local element = { 'attributes.covered.level', 'classes.covered' }
+  list_equal(used_body('# Title {.covered level=2}'), element, 'a heading counts')
+  list_equal(used_body('![a](b.png){.covered level=2}'), element, 'an image counts')
+  list_equal(used_body('[a](b.html){.covered level=2}'), element, 'a link counts')
+  list_equal(used_body('```{.covered level=2}\na\n```'), element, 'a code block counts')
+  list_equal(used_body('`a`{.covered level=2}'), element, 'inline code counts')
+  list_equal(used_body('| a |\n|---|\n| b |\n\n: Caption {.covered level=2}'), element, 'a table counts')
+  list_equal(used_body('::: {.covered level=2}\na\n:::'), element, 'a div counts')
+  list_equal(used_body('[a]{.other level=2}'), {}, 'an attribute without the class of its group does not count')
+  list_equal(used_body('```{covered}\n1\n\n[a]{.covered level=2}\n```'), {}, 'the code of a cell is not Markdown')
+  do
+    local groups = { attributes = {
+      _any = { tone = {}, own = {} }, CodeBlock = { frame = {} }, modal = { size = {} }, note = { tone = {} },
+    } }
+    list_equal(used_text('```{.r frame=1}\na\n```\n', 'x', groups), { 'attributes.CodeBlock.frame' },
+      'an element group counts')
+    list_equal(used_text('[a]{own=1 tone=1}\n', 'x', groups), { 'attributes._any.own', 'attributes._any.tone' },
+      'the `_any` group counts for each element')
+    list_equal(used_text('[a]{.note tone=1}\n', 'x', groups), { 'attributes.note.tone' },
+      'the group of the class owns an attribute that `_any` also declares')
+    list_equal(used_text('::: {#modal-a size=1}\na\n:::\n', 'x', groups), { 'attributes.modal.size' },
+      'the prefix of an identifier names a group')
+  end
+
+  -- Shortcodes.
+  list_equal(used_body('{{< mark "a" tone=red >}}'),
+    { 'shortcodes.mark.arguments.text', 'shortcodes.mark.attributes.tone' }, 'a call counts')
+  list_equal(used_body('{{< mark shade=red >}}'), { 'shortcodes.mark.attributes.tone@shade' },
+    'an alias covers the alias only')
+  list_equal(used_body('`{{< mark a >}}`'), {}, 'a call in code does not count')
+  list_equal(used_body('``a ` {{< mark a >}}``'), {}, 'a call in a longer code span does not count')
+  list_equal(used_body('a ` b {{< mark a >}}'), { 'shortcodes.mark.arguments.text' }, 'a lone backtick opens no code')
+  list_equal(used_body('{{{< mark a >}}}'), {}, 'an escaped call does not count')
+  list_equal(used_body('{{</* mark a */>}}'), {}, 'a call in the comment form does not count')
+  list_equal(used_body('<!-- {{< mark a >}} -->'), {}, 'a call in an HTML comment does not count')
+  list_equal(used_body('```\n{{< mark a >}}\n```'), {}, 'a call in a code block does not count')
+  list_equal(used_body('````\n```\n{{< mark a >}}\n```\n````'), {}, 'a shorter fence does not close a code block')
+  list_equal(used_body('> - ~~~\n>   {{< mark a >}}\n>   ~~~\n\n{{< mark b >}}'), { 'shortcodes.mark.arguments.text' },
+    'a call after a nested code block counts')
+  list_equal(used_text('---\ntitle: a\n_quarto: {tests: {html: {ensureFileRegexMatches: [["{{< mark a >}}"]]}}}\n---\n'),
+    {}, 'a call in the front matter does not count')
+  do
+    local function described(text)
+      local out = {}
+      for _, call in ipairs(coverage.shortcode_calls(text)) do
+        local attributes = {}
+        for _, key in ipairs(util.sorted_keys(call.attributes)) do
+          attributes[#attributes + 1] = key .. '=' .. call.attributes[key]
+        end
+        out[#out + 1] = call.name .. '(' .. table.concat(call.args, ',') .. ';' .. table.concat(attributes, ',') .. ')'
+      end
+      return table.concat(out, ' ')
+    end
+    equal(described('{{< a "x y" \'z >}}\' k="v \\" w" >}} {{<b>}}\n'), 'a(x y,z >}};k=v " w) b(;)',
+      'a quoted value keeps its spaces, its escapes and a closing delimiter')
+    equal(described('{{< a https://x.y/?q=1 >}}\n'), 'a(https://x.y/?q=1;)', 'an address is an argument')
+    equal(described('{{< a {{< meta b >}} c >}}\n'), 'meta(b;) a({{< meta b >}},c;)', 'a nested call is read')
+    equal(described('{{< a "b\n\n{{< c >}}\n'), 'c(;)', 'a call that does not end is not a call')
+  end
+
+  -- Cells.
+  list_equal(used_body('```{covered}\n#| scale: 2\n1\n```'), { 'cells.covered.scale' }, 'a cell option counts')
+  list_equal(used_body('```{covered}\n//| scale: 2\n1\n```'), { 'cells.covered.scale' },
+    'a cell option with another comment character counts')
+  list_equal(used_body('1. a\n\n   ```{covered}\n   #| scale: 2\n   ```'), { 'cells.covered.scale' },
+    'a cell in a list counts')
+  list_equal(used_body('```{covered}\n1\n#| scale: 2\n```'), {}, 'a cell option after the code does not count')
+  list_equal(used_body('```{python}\n#| scale: 2\n```'), {}, 'a cell of another language does not count')
+  list_equal(used_body('```{{covered}}\n#| scale: 2\n```'), {}, 'an escaped cell does not count')
+  list_equal(used_body('````markdown\n```{covered}\n#| scale: 2\n```\n````'), {}, 'a cell in a code block does not count')
+
+  -- Trees of documents, each written for one rule.
+  local tree = here .. 'tests/_results/coverage'
+  local SIZE = 'extensions: {covered: {size: 2}}\n'
+  local PATTERN = 'html: {ensureFileRegexMatches: [["a"]]}'
+  local function document(front, tests, body)
+    return '---\n' .. front .. '_quarto: {tests: {' .. tests .. '}}\n---\n\n' .. (body or 'a') .. '\n'
+  end
+  local function check_tree(files, settings, ext)
+    util.remove_tree(tree)
+    pandoc.system.make_directory(tree, true)
+    for path, text in pairs(files) do
+      util.write_file(util.join(tree, path), text)
+    end
+    local cases = {}
+    coverage.check(ext or { name = 'covered', schema = loaded }, tree, settings or { exempt = {} }, function(case)
+      cases[#cases + 1] = case
+    end)
+    util.remove_tree(tree)
+    return cases[1], cases[2]
+  end
+  local function covers(files)
+    local case = check_tree(files)
+    local out = {}
+    for _, id in ipairs(util.sorted_keys(case.coverage)) do
+      if #case.coverage[id] > 0 then
+        out[#out + 1] = id .. '=' .. table.concat(case.coverage[id], ',')
+      end
+    end
+    return table.concat(out, ' ')
+  end
+  local function reason(case)
+    return case.status .. ' ' .. tostring(case.failure and case.failure.reason)
+  end
+
+  equal(covers({ ['a.qmd'] = document(SIZE, PATTERN) }), 'options.size=a.qmd', 'a document with a pattern covers its items')
+  equal(covers({ ['a.qmd'] = document(SIZE, 'run: {extension-test: {check: "true"}}') }), 'options.size=a.qmd',
+    'a document with its own check covers its items')
+  equal(covers({ ['a.qmd'] = document(SIZE, 'html: {noErrors: true}') }), '', 'a document that asserts nothing covers nothing')
+  equal(covers({ ['a.qmd'] = document(SIZE, 'html: {ensureFileRegexMatches: [[], ["a"]]}') }), '',
+    'a pattern that must not match is not sufficient')
+  equal(covers({
+    ['a.qmd'] = document(SIZE, 'html: {noErrors: true}'),
+    ['_quarto.yml'] = '_quarto: {tests: {run: {extension-test: {check: "true"}}}}\n',
+  }), '', 'a check of the tests project does not count')
+  equal(covers({ ['a.qmd'] = document(SIZE, 'pdf: {ensurePdfRegexMatches: [["a"]]}') }), '',
+    'a pattern that the runner does not execute does not count')
+  equal(covers({ ['a.qmd'] = document(SIZE, PATTERN .. ', typst: {shouldError: true}') }), '',
+    'a document that expects an error covers nothing')
+  equal(covers({ ['a.qmd'] = '---\n' .. SIZE
+      .. '_quarto:\n  tests:\n    html:\n      ensureFileRegexMatches: [["a"]]\n    typst:\n      shouldError:\n---\n' }), '',
+    'a `shouldError` key with no value takes the document out')
+  equal(covers({ ['a.qmd'] = document(SIZE, PATTERN .. ', run: {skip: true}') }), '', 'a skipped document covers nothing')
+  equal(covers({ ['generated/a.qmd'] = document(SIZE, PATTERN) }), '', 'a generated document covers nothing')
+  equal(covers({ ['a.qmd'] = document('format: {typst: {extensions: {covered: {size: 2}}}}\n', PATTERN) }), '',
+    'an option under a format without a pattern does not count')
+  equal(covers({ ['a.qmd'] = document('format: {html: {extensions: {covered: {size: 2}}}}\n', PATTERN) }),
+    'options.size=a.qmd', 'an option under a format with a pattern counts')
+
+  local PROJECT = 'project: {type: book}\n' .. SIZE
+  equal(covers({ ['book/_quarto.yml'] = PROJECT, ['book/index.qmd'] = document('', PATTERN) }),
+    'options.size=book/_quarto.yml', 'an option of a project case that asserts counts')
+  equal(covers({ ['book/_quarto.yml'] = '---\n' .. PROJECT, ['book/index.qmd'] = document('', PATTERN) }),
+    'options.size=book/_quarto.yml', 'a project file can start with `---`')
+  equal(covers({
+    ['book/_quarto.yml'] = PROJECT .. '_quarto: {tests: {' .. PATTERN .. '}}\n', ['book/index.qmd'] = 'a\n',
+  }), 'options.size=book/_quarto.yml', 'a pattern in the file of a project case counts')
+  equal(covers({
+    ['book/_quarto.yml'] = 'format: {covered-html: default}\n',
+    ['book/index.qmd'] = document('', 'covered-html: {ensureFileRegexMatches: [["a"]]}'),
+    ['book/parts/one.qmd'] = '---\nlogo: a.svg\n---\n\n[a]{.covered}\n',
+  }), 'classes.covered=book/parts/one.qmd formats.covered-html.logo=book/parts/one.qmd',
+    'each document of a project case takes the formats and the assertions of its index')
+  equal(covers({ ['_quarto.yml'] = SIZE, ['a.qmd'] = document('', PATTERN) }), '',
+    'an option of the tests project does not count for a document')
+  do
+    local case = check_tree({ ['site/_quarto.yml'] = PROJECT, ['site/main.qmd'] = document('', PATTERN) })
+    check(case.failure.message:find('the project `site` has no `index.qmd`', 1, true) ~= nil,
+      'a project case without an index covers nothing, and the message says so', case.failure.message)
+  end
+
+  local ALL = {}
+  for _, item in ipairs(coverage.items(loaded)) do
+    ALL[item.id] = 'A reason.'
+  end
+  local function exempt(changes)
+    local out = {}
+    for id, text in pairs(ALL) do
+      out[id] = text
+    end
+    for id, text in pairs(changes or {}) do
+      out[id] = text or nil
+    end
+    return { exempt = out }
+  end
+
+  do
+    local case = check_tree({ ['a.qmd'] = document(SIZE, PATTERN) }, exempt({ ['options.size'] = false, ['options.box'] = false }))
+    equal(reason(case), 'fail not-covered', 'an item that no document covers fails')
+    check(case.failure.message:find('`options.box`', 1, true) ~= nil
+      and case.failure.message:find('options.size', 1, true) == nil,
+      'the message names the missing item only', case.failure.message)
+    equal(reason(check_tree({ ['a.qmd'] = document(SIZE, PATTERN) }, exempt({ ['options.size'] = false }))), 'pass nil',
+      'the case passes when each item is covered or exempt')
+    local empty = check_tree({ ['_partial.qmd'] = document(SIZE, PATTERN) })
+    local named = 0
+    for _ in empty.failure.message:gmatch('`[%w%._%-%[%]@]+`') do
+      named = named + 1
+    end
+    equal(reason(empty) .. ' ' .. named, 'fail not-covered 13', 'without a test document, every item is missing')
+    equal(reason(check_tree({}, nil, { name = 'x' })), 'skip no-usable-schema', 'an extension without a schema is a skip')
+    equal(reason(check_tree({}, nil, { name = 'x', schema = {} })), 'pass nil', 'a schema that declares no item passes')
+  end
+
+  do
+    local case, advisory = check_tree({}, exempt({ ['options.box'] = 'defect: the colour is ignored.' }))
+    equal(reason(case), 'pass nil', 'an exemption for a defect removes the item')
+    equal(advisory and (advisory.id .. ' ' .. advisory.status), 'conformance/coverage/covered/defect pass',
+      'an exemption for a defect gives an advisory')
+    equal(advisory and advisory.diagnostics.warnings[1], '`options.box` is not tested, defect: the colour is ignored.',
+      'the advisory names the item and the defect')
+    equal(select(2, check_tree({}, exempt())), nil, 'an ordinary exemption gives no advisory')
+    equal(reason(check_tree({}, exempt({ ['options.gone'] = 'A reason.' }))), 'fail stale-exemption',
+      'an exemption of an unknown item fails')
+    equal(reason(check_tree({ ['a.qmd'] = document(SIZE, PATTERN) }, exempt())), 'fail stale-exemption',
+      'an exemption of a covered item fails')
+    local other = exempt({ ['options.on'] = 'A reason.' })
+    other.known = { ['options.on'] = true }
+    equal(reason(check_tree({}, other)), 'pass nil', 'an exemption for another extension of the repository is not stale')
+    local broken = check_tree({ ['a.qmd'] = '---\nx: &a 1\n---\n' })
+    check(broken.failure.message:find('`a.qmd` cannot be read', 1, true) ~= nil,
+      'the message names a document that the runner cannot read', broken.failure.message)
+  end
+
+  do
+    local descriptors = schema.load_schema(here .. '_extensions/extension-test/test-schema.yml').options
+    local function settings(block)
+      pandoc.system.make_directory(tree, true)
+      util.write_file(util.join(tree, '_quarto.yml'), block)
+      local read = coverage.settings(tree, descriptors)
+      util.remove_tree(tree)
+      return read
+    end
+    local function block(value)
+      return '_quarto: {tests: {run: {extension-test: {coverage: ' .. value .. '}}}}\n'
+    end
+    equal(settings(block('{exempt: {"options.groups[].name": "A reason."}}')).exempt['options.groups[].name'], 'A reason.',
+      'the reader accepts an id with brackets')
+    for value, description in pairs({
+      ['{exempt: {options.size: ""}}'] = 'an empty reason is refused',
+      ['{exempt: {options.size: " "}}'] = 'a blank reason is refused',
+      ['{exempt: true}'] = 'an `exempt` that is not a map is refused',
+      ['{required: true}'] = 'an unknown key of `coverage` is refused',
+    }) do
+      local read = settings(block(value))
+      equal(read.problem and reason(check_tree({}, read)), 'fail options-invalid', description)
+    end
+    equal(settings('project: {type: default}\n').problem, nil, 'a tests project without `coverage` is valid')
+    check(settings('x: &a 1\n').note ~= nil, 'a project file that the runner cannot read gives a note')
+  end
+
+  local results = run_fixture('coverage', '--layer conformance --layer render')
+  local case = find_case(results, 'conformance/coverage/covered')
+  equal(outcome(results, 'conformance/coverage/covered'), 'fail not-covered', 'a missing item fails the run')
+  equal(case and table.concat((case.coverage or {})['options.size'] or {}, ' '), 'size.qmd',
+    '`results.json` names the documents that cover an item')
+  equal(case and #((case.coverage or {})['options.box'] or { 1 }), 0, '`results.json` has an empty list for a missing item')
+  equal(outcome(results, 'conformance/coverage/keyed/defect'), 'pass nil', 'a defect shows in the run')
+  equal(outcome(results, 'render/size/html'), 'pass nil', '`coverage` in the tests project does not fail a document')
+  equal(outcome(results, 'render/own-coverage'), 'fail options-invalid', '`coverage` in a document fails that document')
 end
 
 io.stdout:write('# yaml strict\n')

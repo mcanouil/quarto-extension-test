@@ -201,6 +201,8 @@ It checks that:
   The case is `conformance/yaml-strict/<extension>/<file>`, and it fails with `yaml-strict`.
 - The test documents set only the options that `_schema.yml` declares.
   See "Document options".
+- The test documents use every item that `_schema.yml` declares.
+  See "Coverage".
 
 An extension with no `_schema.yml` or no `_dependencies.yml` gets a skip for that check, not a failure.
 So does a schema in the v1 vocabulary, with a message listing the keys to rename, because the runner validates v2 only.
@@ -233,6 +235,77 @@ An `extensions.<name>` value that is not a map, such as `false`, is not checked.
 The message names each item, such as `extensions.greeting.colur` or `.note colour`.
 When no document fails, one case `conformance/document-options/<extension>` passes.
 The check is a skip with `no-usable-schema` when the extension has no v2 `_schema.yml`, and with `no-documents` when `tests/` holds no document.
+
+### Coverage
+
+The conformance layer lists each item that `_schema.yml` declares, and looks for a test document that uses it.
+A document covers an item when it sets the item to a value other than the default, and also asserts something about its output.
+The case is `conformance/coverage/<extension>`.
+It fails with `not-covered` when an item has no such document, and the message names each missing item.
+An extension with a schema and no test document fails with every item.
+
+Each item has an identifier:
+
+| Item | Identifier |
+| --- | --- |
+| Option, property of an option, and property of an array item | `options.box`, `options.box.colour`, `options.groups[].name` |
+| Attribute | `attributes.<group>.<name>` |
+| Class | `classes.<name>` |
+| Shortcode argument and attribute | `shortcodes.<shortcode>.arguments.<name>`, `shortcodes.<shortcode>.attributes.<name>` |
+| Option of a code cell | `cells.<language>.<name>` |
+| Option of a format | `formats.<format>.<name>` |
+| Alias of an item | The identifier of the item, then `@<alias>` |
+
+: The identifiers of the items. {.striped .hover tbl-colwidths="[40,60]"}
+
+A document asserts something in one of these cases:
+
+- A format has a pattern in the first list of `ensureFileRegexMatches`, `ensureTypstFileRegexMatches` or `ensureDocxRegexMatches`.
+- The front matter of the document sets `check`.
+  A `check` in `tests/_quarto.yml` does not count.
+
+A document that sets `shouldError`, a skipped document, and a generated document cover nothing.
+
+The check reads the items from these places:
+
+- Options come from `extensions.<name>`, at the top level or under a format.
+  When the schema sets `optionsKey`, they come from that key only.
+- An item under `format.<format>`, and an option of a format, counts when that format has a pattern, or when the document sets `check`.
+- An option of a format can also be at the top level of a document that uses the format.
+- A property covers the options that contain it.
+  An alias covers its own identifier only, so the name of the item needs a use of its own.
+- Attributes and classes come from every element.
+  When several groups declare an attribute, the first of these groups that applies counts: the class, the prefix of the identifier, the type of the element, then `_any`.
+- Shortcode calls come from the body of the document.
+  A call in a fenced code block, in inline code, in an HTML comment, or in the escaped form does not count.
+- The options of a code cell come from the comment lines at its start, such as `#| echo: false`.
+- The documents of a project case, and its project file, take the assertions of its `index.qmd`.
+  A project case without `index.qmd` covers nothing.
+
+The case in `results.json` holds `coverage`, a map from each identifier to the documents that cover it.
+
+If you cannot test an item, exempt it in `tests/_quarto.yml` with a reason:
+
+```yaml
+_quarto:
+  tests:
+    run:
+      extension-test:
+        coverage:
+          exempt:
+            options.groups[].name: "The value needs a network connection."
+            options.cache: "defect: the option has no effect."
+```
+
+A reason that starts with `defect:` also gives a warning, as `conformance/coverage/<extension>/defect`.
+An exemption fails with `stale-exemption` when the schema does not declare the item, or when a document covers it.
+An empty reason fails with `options-invalid`.
+A document or a project case that sets `coverage` fails with the same reason in the render layer.
+
+The case proves that a document that asserts something uses each item.
+It does not prove that the assertion is about that item, or that every value and every format works.
+To close this gap, write one document for each option, with a pattern that fails at the default value.
+The case does not see an item that only an included file uses.
 
 ### Unit
 
@@ -446,7 +519,7 @@ Two runs can be compared case by case.
 | `status` | `fail` when any case failed, `pass` when any passed, and `skip` when every case was skipped. |
 | `summary` | Counts of all cases, by status. |
 | `layers` | The same counts and status for each layer. |
-| `cases` | One entry per case: `id`, `layer`, `status`, `target`, `diagnostics` with the logged `errors` and `warnings`, `assertions` with one entry for each check (`id`, `kind`, `expected`, `status`, `message`, `warnings`), and `failure` with its `stage`, `reason`, `message`, and log path when the case did not pass. A render that fails with no diagnostic output, for example one killed from outside, also has `output`, the path of its kept console output. |
+| `cases` | One entry per case: `id`, `layer`, `status`, `target`, `diagnostics` with the logged `errors` and `warnings`, `assertions` with one entry for each check (`id`, `kind`, `expected`, `status`, `message`, `warnings`), and `failure` with its `stage`, `reason`, `message`, and log path when the case did not pass. The coverage case also has `coverage`. A render that fails with no diagnostic output, for example one killed from outside, also has `output`, the path of its kept console output. |
 
 : Top-level fields of `results.json`. {.striped .hover tbl-colwidths="[20,80]"}
 

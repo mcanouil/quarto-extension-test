@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- feat: Fail conformance when no test document sets an item of `_schema.yml` to a value other than its default. The new case is `conformance/coverage/<extension>`, and `coverage.exempt` in `tests/_quarto.yml` lists the exceptions, each with a reason.
+
 ## 0.10.0 (2026-12-31)
 
 - feat: Run the render cases of chosen documents with `--filter`.

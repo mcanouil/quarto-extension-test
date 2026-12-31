@@ -1,0 +1,51 @@
+$schema: https://m.canouil.dev/quarto-wizard/assets/schema/v2/extension-schema.json
+
+options:
+  enabled:
+    type: boolean
+    default: true
+  size:
+    type: integer
+    default: "1"
+  box:
+    type: object
+    properties:
+      colour:
+        type: string
+  groups:
+    type: array
+    items:
+      type: object
+      properties:
+        name:
+          type: string
+
+attributes:
+  covered:
+    level:
+      type: integer
+
+classes:
+  covered:
+    description: "A covered element."
+
+shortcodes:
+  mark:
+    arguments:
+      - name: text
+        type: string
+    attributes:
+      tone:
+        type: string
+        aliases: [shade]
+
+cells:
+  covered:
+    options:
+      scale:
+        type: number
+
+formats:
+  covered-html:
+    logo:
+      type: string
