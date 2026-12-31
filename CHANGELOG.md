@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 (2026-12-31)
+
 - feat: Run the render cases of chosen documents with `--filter`.
 
 ## 0.9.0 (2026-12-23)
