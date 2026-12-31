@@ -99,6 +99,7 @@ q2 and quarto-cli do not see these lines as warnings or errors.
 | `warnings` | `default` or `exhaustive` | `default` | With `exhaustive`, each warning in a `noErrors` format must match a `printsMessage` entry at `WARN` that is not negated. A document with `exhaustive` and no `noErrors` format fails with `options-invalid`. |
 | `errors` | `default` or `strict` | `default` | With `strict`, a `shouldError` format passes only when the render exits with an error code and writes no output file. A log line at `ERROR` is not sufficient. Formats without `shouldError` ignore it. |
 | `check` | string | None | A shell command that runs after the assertions of each format pass. See "Check hook". |
+| `coverage` | map | None | The settings of the coverage case, with one key, `exempt`. Only `tests/_quarto.yml` can set it. See "Coverage". |
 
 : The options under `_quarto.tests.run.extension-test`. {.striped .hover tbl-colwidths="[14,14,20,52]"}
 
