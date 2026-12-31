@@ -2667,12 +2667,17 @@ do
     equal(pool.run({ 'exit 0' }, jobs, dir .. '/with space')[1].code, 0,
       'a job directory with a space works, jobs ' .. jobs)
 
-    local endings = pool.run({ 'echo a # note', 'echo b;', 'echo c \\', '(echo d)', '' }, jobs, dir)
+    local endings = pool.run({ 'echo a # note', 'echo b;', '(echo d)', '' }, jobs, dir)
     local seen = {}
     for index, result in ipairs(endings) do
       seen[index] = result.code .. ' ' .. util.trim(result.output)
     end
-    equal(table.concat(seen, '|'), '0 a|0 b|0 c|0 d|0 ', 'any command text runs as written, jobs ' .. jobs)
+    equal(table.concat(seen, '|'), '0 a|0 b|0 d|0 ', 'any command text runs as written, jobs ' .. jobs)
+
+    -- dash prints the trailing backslash and bash drops it.
+    local open = pool.run({ 'echo c \\' }, jobs, dir)[1]
+    check(open.code == 0 and open.output:sub(1, 1) == 'c',
+      'a trailing backslash does not reach the wrapper, jobs ' .. jobs, open.code .. ' ' .. open.output)
   end
 
   local later = pool.run({ 'kill -9 $$', 'echo a', 'echo b', 'echo c', 'echo d' }, 2, dir)
@@ -2698,7 +2703,22 @@ do
   util.write_file(util.join(dir, 'job-1.status'), '0 0\n')
   local silent = pool.run({ 'echo partial; kill -9 $PPID' }, 4, dir)[1]
   equal(silent.code, 1, 'a job that writes no status fails')
-  equal(silent.output, 'partial\nthe render job wrote no status', 'a job that writes no status says so')
+  check(silent.output:find('partial\nthe render job wrote no status\nxargs exited ', 1, true) == 1,
+    'a job that writes no status says so', silent.output)
+
+  -- A regular file where the job directory should be.
+  local blocked = util.join(dir, 'blocked')
+  util.write_file(blocked, '')
+  for index, result in ipairs(pool.run({ 'exit 0', 'exit 0' }, 2, blocked)) do
+    equal(result.code, 1, 'a job that cannot be written fails, job ' .. index)
+    check(result.output:find('the render job wrote no status', 1, true) == 1
+      and result.output:find(util.join(blocked, 'job-' .. index .. '.sh'), 1, true) ~= nil,
+      'a job that cannot be written says why, job ' .. index, result.output)
+    check(result.output:find(util.join(blocked, 'jobs.list'), 1, true) ~= nil
+      and result.output:find('xargs exited ', 1, true) ~= nil,
+      'the list and `xargs` failures are reported, job ' .. index, result.output)
+  end
+  os.remove(blocked)
 
   equal(table.concat(util.list_dir(dir), ' '), 'with space', 'the job files are removed')
   equal(#util.list_dir(dir .. '/with space'), 0, 'the job files are removed from a directory with a space')

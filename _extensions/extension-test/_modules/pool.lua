@@ -42,8 +42,9 @@ end
 ---
 --- A job with no status, or with half of one, did not finish, so it fails.
 --- @param paths table
+--- @param causes string[] what went wrong around the job, shown if it failed
 --- @return table result {code, output, elapsed}
-local function job_result(paths)
+local function job_result(paths, causes)
   local output = util.read_file(paths.output) or ''
   local code, elapsed = (util.read_file(paths.status) or ''):match('^(%d+) (%d+)\n$')
   if code then
@@ -52,7 +53,8 @@ local function job_result(paths)
   if output ~= '' and output:sub(-1) ~= '\n' then
     output = output .. '\n'
   end
-  return { code = 1, output = output .. NO_STATUS, elapsed = 0 }
+  local lines = { output .. NO_STATUS, table.unpack(causes) }
+  return { code = 1, output = table.concat(lines, '\n'), elapsed = 0 }
 end
 
 --- Run one command and wait for it.
@@ -81,25 +83,32 @@ function M.run(commands, jobs, dir)
     return results
   end
 
-  local scripts, all = {}, {}
+  local scripts, all, script_errors = {}, {}, {}
   for index, command in ipairs(commands) do
     local paths = job_paths(dir, index)
     -- A file left by an interrupted run must not pass for the work of this one.
     for _, path in pairs(paths) do
       os.remove(path)
     end
-    util.write_file(paths.script, job_script(command, paths))
+    local _, script_error = util.write_file(paths.script, job_script(command, paths))
+    script_errors[index] = script_error
     all[index] = paths
     scripts[index] = paths.script .. '\0'
   end
 
   local list = util.join(dir, 'jobs.list')
-  util.write_file(list, table.concat(scripts))
-  util.capture(string.format('xargs -0 -n 1 -P %d sh < %s', jobs, util.shell_quote(list)))
+  local _, list_error = util.write_file(list, table.concat(scripts))
+  local code, output = util.capture(string.format('xargs -0 -n 1 -P %d sh < %s', jobs, util.shell_quote(list)))
   os.remove(list)
 
   for index, paths in ipairs(all) do
-    results[index] = job_result(paths)
+    local causes = {}
+    causes[#causes + 1] = script_errors[index]
+    causes[#causes + 1] = list_error
+    if code ~= 0 or output ~= '' then
+      causes[#causes + 1] = string.format('xargs exited %d: %s', code, util.trim(output))
+    end
+    results[index] = job_result(paths, causes)
     for _, path in pairs(paths) do
       os.remove(path)
     end
