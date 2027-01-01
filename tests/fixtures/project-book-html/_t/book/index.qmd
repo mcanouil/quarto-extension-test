@@ -1,0 +1,5 @@
+# Preface {.unnumbered}
+
+The book resolves the extension staged inside its own directory.
+
+{{< present >}}

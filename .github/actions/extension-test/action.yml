@@ -3,7 +3,10 @@ description: Set up Quarto and run the extension test framework over a repositor
 
 inputs:
   quarto:
-    description: "Quarto channel: release or pre-release."
+    description: >-
+      Quarto channel: release, pre-release, or minimum, which is the highest
+      `quarto-required` of the manifests under `_extensions/` at the root of
+      the repository. A `--root` in `args` does not change which are read.
     required: false
     default: "release"
   runner:
@@ -64,9 +67,10 @@ runs:
       run: |
         set -euo pipefail
         case "${QUARTO_CHANNEL}" in
-          release | pre-release) ;;
+          release | pre-release) quarto_version="${QUARTO_CHANNEL}" ;;
+          minimum) quarto_version="$(bash "${GITHUB_ACTION_PATH}/minimum-version.sh" .)" ;;
           *)
-            printf 'Error: quarto must be release or pre-release, not %s.\n' "${QUARTO_CHANNEL}" >&2
+            printf 'Error: quarto must be release, pre-release or minimum, not %s.\n' "${QUARTO_CHANNEL}" >&2
             exit 1
             ;;
         esac
@@ -116,6 +120,7 @@ runs:
         {
           printf 'path=%s\n' "${runners[0]}"
           printf 'artefact=%s\n' "${artefact}"
+          printf 'quarto-version=%s\n' "${quarto_version}"
           printf 'logs=%s\n' "${results_dir}/logs"
           printf 'output=%s\n' "${tests_dir}/_output"
           printf 'tests=%s\n' "${tests_dir}"
@@ -138,7 +143,7 @@ runs:
     - name: Setup Quarto
       uses: quarto-dev/quarto-actions/setup@v2
       with:
-        version: ${{ inputs.quarto }}
+        version: ${{ steps.resolve.outputs.quarto-version }}
 
     # The runner image ships Java, which a tool such as veraPDF needs.
     # `quarto tools` asks the GitHub API for the latest TinyTeX release.

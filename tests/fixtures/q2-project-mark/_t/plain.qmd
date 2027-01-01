@@ -1,0 +1,11 @@
+---
+title: A document that inherits a mark
+format: html
+_quarto:
+  tests:
+    html:
+      ensureFileRegexMatches:
+        - ["here"]
+---
+
+{{< present >}}

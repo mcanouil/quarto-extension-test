@@ -1,0 +1,14 @@
+---
+title: A marked document that q2 fails
+format: html
+_quarto:
+  tests:
+    run:
+      extension-test:
+        q2: "q2 cannot do this yet"
+    html:
+      ensureFileRegexMatches:
+        - ["never in the output"]
+---
+
+{{< present >}}

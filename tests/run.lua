@@ -368,10 +368,29 @@ do
 
   equal(summary(selection_of({ html = { ensureFileRegexMatches = { { 'a' } } } })), 'true nil',
     'a document with executed keys q2 accepts goes to q2')
-  equal(summary(selection_of({ revealjs = null, typst = { noErrors = true, shouldError = true } })), 'true nil',
-    'an empty format value and a policy conflict stay in, because q2 gives the same verdict')
-  equal(summary(selection_of({ html = { ensureHtmlElements = { { 'p' } } } })), 'true nil',
-    'a known key that q2 accepts stays in')
+  equal(summary(selection_of({ typst = { noErrors = true, shouldError = true } })), 'true nil',
+    'a policy conflict stays in, because q2 gives the same verdict')
+  equal(summary(selection_of({ html = { fileExists = { outputPath = 'a' } } })), 'true nil',
+    'fileExists is something that q2 can judge')
+  equal(summary(selection_of({ typst = { ensureTypstFileRegexMatches = { { 'a' } } } })), 'true nil',
+    'a Typst pattern is something that q2 can judge')
+  for _, tests in ipairs({
+    { html = null },
+    { revealjs = null, html = { noErrors = true } },
+    { html = { noErrorsOrWarnings = true } },
+    { html = { ensureFileRegexMatches = { {}, { 'a' } } } },
+    { html = { ensureHtmlElements = { { 'p' } } } },
+  }) do
+    equal(summary(selection_of(tests)), 'false nothing that q2 can judge',
+      'a document with nothing to judge goes out: ' .. pandoc.json.encode(tests))
+  end
+  equal(summary(selection_of({ html = null, revealjs = { ensureFileRegexMatches = { { 'a' } } } })), 'true nil',
+    'one format with a pattern is enough')
+  local marked = selection_of({ html = { ensureFileRegexMatches = { { 'a' } } } }, { q2 = 'why' })
+  equal(summary(marked) .. ' ' .. tostring(marked.marked), 'false why true', 'a q2 mark takes the document out')
+  local unjudged = selection_of({ html = { noErrors = true } }, { q2 = 'why' })
+  equal(summary(unjudged) .. ' ' .. tostring(unjudged.marked), 'false nothing that q2 can judge nil',
+    'a mark does not list a document that q2 cannot judge')
   equal(summary(selection_of(nil)), 'false no format keys, so q2 call test skips it',
     'a document without format keys goes out')
   equal(summary(selection_of({ run = { skip = true } })), 'false no format keys, so q2 call test skips it',
@@ -393,11 +412,11 @@ do
   end
   equal(summary(selection_of({ html = { noErrors = true } }, { warnings = 'exhaustive' })),
     'false `warnings: exhaustive` is a rule of this runner only', 'warnings: exhaustive takes the document out')
-  equal(summary(selection_of({ html = { noErrors = true } }, { warnings = 'default' })), 'true nil',
+  equal(summary(selection_of({ html = { fileExists = {} } }, { warnings = 'default' })), 'true nil',
     'warnings: default stays in')
   equal(summary(selection_of({ html = { shouldError = true } }, { errors = 'strict' })),
     'false `errors: strict` is a rule of this runner only', 'errors: strict takes a shouldError document out')
-  equal(summary(selection_of({ html = { noErrors = true } }, { errors = 'strict' })), 'true nil',
+  equal(summary(selection_of({ html = { fileExists = {} } }, { errors = 'strict' })), 'true nil',
     'errors: strict leaves a document without shouldError in, so a project default does not empty the q2 run')
   equal(summary(selection_of({ html = { shouldError = true } }, { errors = 'default' })), 'true nil',
     'errors: default stays in')
@@ -1630,10 +1649,22 @@ do
   equal(log.output_created({ { level = 'INFO', message = 'Output created:' } }), nil,
     'an Output created line with no path names nothing')
 
+  -- The book fixture also renders to Typst, which Quarto 1.8 refuses for a
+  -- book with a warning. Only the cases that the warning fails are left out.
+  local _, quarto_version = util.capture('quarto --version')
+  local typst_books = pandoc.types.Version(quarto_version:match('%d[%d%.]*')) >= pandoc.types.Version('1.9')
+  local function typst_book_equal(actual, expected, description)
+    if typst_books then
+      equal(actual, expected, description)
+    else
+      io.stdout:write('skip ', description, ': this Quarto has no Typst books, which need 1.9\n')
+    end
+  end
+
   local book = util.join(FIXTURES, 'project-book', '_t', 'book')
   local results = run_fixture('project-book', '--layer render')
-  equal(outcome(results, 'render/book/html'), 'pass nil', 'an HTML book renders as one case')
-  equal(outcome(results, 'render/book/typst'), 'pass nil',
+  typst_book_equal(outcome(results, 'render/book/html'), 'pass nil', 'an HTML book renders as one case')
+  typst_book_equal(outcome(results, 'render/book/typst'), 'pass nil',
     'a Typst book is found by its titled PDF and its kept index.typ')
   equal(outcome(results, 'render/document/html'), 'pass nil', 'a document beside the project is a case of its own')
   local ids = {}
@@ -1645,7 +1676,7 @@ do
   equal(outcome(results, 'render/site/html'), 'pass nil',
     'a project with no index.qmd is read through its first input document')
   local book_html = find_case(results, 'render/book/html')
-  equal(table.concat((book_html or {}).diagnostics and book_html.diagnostics.warnings or {}, '|'),
+  typst_book_equal(table.concat((book_html or {}).diagnostics and book_html.diagnostics.warnings or {}, '|'),
     '`chapter.qmd` sets `_quarto.tests`, which a project case does not read; move the block to `index.qmd`',
     'a block in another document of the project is named, because it is not read')
 
@@ -1672,9 +1703,9 @@ do
     end
     return table.concat(entries, '|')
   end
-  equal(entries_of('render/book/typst'), 'ensureTypstFileRegexMatches/match/1 pass|check/1 pass|check/2 pass|check/3 pass',
+  typst_book_equal(entries_of('render/book/typst'), 'ensureTypstFileRegexMatches/match/1 pass|check/1 pass|check/2 pass|check/3 pass',
     'the index.qmd block and the project check both apply, and the check gets the project paths')
-  equal(entries_of('render/book/html'),
+  typst_book_equal(entries_of('render/book/html'),
     'ensureFileRegexMatches/match/1 pass|fileExists/supportPath pass|check/1 pass|check/2 pass|check/3 pass',
     'a supportPath of a project is read from its lib-dir')
   check(not util.exists(util.join(book, '_extensions')), 'the copy staged into the book is removed with its directory')
@@ -1686,6 +1717,22 @@ do
   pandoc.system.make_directory(util.join(book, '_extensions', 'local', 'present'), true)
   run_stage('project-book', '--unstage')
   check(not util.exists(util.join(book, '_extensions')), '--unstage removes a copy staged into a project')
+end
+
+do
+  -- The book above also renders to Typst, which needs Quarto 1.9. This one
+  -- renders to HTML only, so a book is tested on the minimum of the runner too.
+  local results = run_fixture('project-book-html', '--layer render')
+  equal(outcome(results, 'render/book/html'), 'pass nil', 'an HTML book passes on every Quarto the runner supports')
+  local entries = {}
+  for _, entry in ipairs((find_case(results, 'render/book/html') or {}).assertions or {}) do
+    entries[#entries + 1] = entry.id .. ' ' .. entry.status
+  end
+  equal(table.concat(entries, '|'),
+    'ensureFileRegexMatches/match/1 pass|fileExists/supportPath pass|check pass',
+    'its pattern, its supportPath and its check all run')
+  check(not util.exists(util.join(FIXTURES, 'project-book-html', '_t', 'book', '_extensions')),
+    'the copy staged into the HTML book is removed')
 end
 
 do
@@ -2373,6 +2420,9 @@ do
   util.remove_tree(generated)
 end
 
+-- The render of `q2-selection`, which the comparison with q2 reads again.
+local selection_results
+
 do
   local tests = util.absolute(util.join(FIXTURES, 'q2-selection', '_t'))
   local staged = util.join(tests, '_extensions', 'local', 'present', '_extension.yml')
@@ -2380,7 +2430,8 @@ do
 
   local code, stdout, stderr = run_stage('q2-selection', '--stage')
   equal(code, 0, '--stage exits 0')
-  equal(stdout, util.join(tests, 'included.qmd') .. '\n' .. util.join(tests, 'sub', 'nested.qmd') .. '\n',
+  equal(stdout, util.join(tests, 'included.qmd') .. '\n' .. util.join(tests, 'should-error.qmd') .. '\n'
+    .. util.join(tests, 'sub', 'nested.qmd') .. '\n',
     '--stage writes the absolute path of each selected document, and nothing else')
   check(util.exists(staged), '--stage leaves the extension staged')
   for _, line in ipairs({
@@ -2390,15 +2441,44 @@ do
     'skip excluded-options.qmd: `run.extension-test` does not validate:',
     'skip excluded-prints.qmd: `html.printsMessage` matches the quarto-cli log, and q2 matches its own diagnostics',
     'skip excluded-unknown.qmd: `html.ensureNothing` is a key that q2 call test rejects',
-    '2 of 8 documents go to q2',
+    'skip excluded-check.qmd: nothing that q2 can judge',
+    'skip excluded-empty-q2.qmd: `run.extension-test` does not validate:',
+    'skip excluded-nothing.qmd: nothing that q2 can judge',
+    'skip excluded-nothing-marked.qmd: nothing that q2 can judge',
+    'skip excluded-prints-marked.qmd: `html.printsMessage` matches',
+    'marked marked.qmd: a stale mark, example/q2#1',
+    'marked marked-fails.qmd: q2 cannot do this yet',
+    '3 of 16 documents go to q2',
   }) do
     check(stderr:find(line, 1, true) ~= nil, '--stage reports on standard error: ' .. line, stderr)
   end
   check(stderr:find('_draft', 1, true) == nil, 'a document that discovery ignores is not reported')
 
-  local again_code, again = run_stage('q2-selection', '--stage')
+  local marks = util.join(here .. 'tests/_results', 'q2-marked.txt')
+  os.remove(marks)
+  local again_code, again = run_stage('q2-selection', '--stage --q2-marked ' .. util.shell_quote(marks))
   check(again_code == 0 and again == stdout and not util.exists(util.join(tests, '_extensions', 'local', 'present', 'present')),
-    'a second --stage gives the same list and does not nest the staged copy')
+    'a second --stage with --q2-marked gives the same list and does not nest the staged copy')
+  equal(util.read_file(marks),
+    util.join(tests, 'marked-fails.qmd') .. '\tq2 cannot do this yet\n'
+    .. util.join(tests, 'marked.qmd') .. '\ta stale mark, example/q2#1\n',
+    '--q2-marked writes each marked document and its reason, and nothing else')
+  equal(run_stage('q2-selection', '--q2-marked ' .. util.shell_quote(marks)), 2, '--q2-marked without --stage is refused')
+  equal(run_stage('q2-selection', '--stage --q2-marked'), 2, '--q2-marked without a file is refused')
+
+  selection_results = run_fixture('q2-selection', '--layer render')
+  local rendered = selection_results
+  equal(outcome(rendered, 'marked/html'), 'pass nil', 'the Quarto 1 render of a marked document still runs')
+  equal(outcome(rendered, 'should-error/html'), 'pass nil', 'a shouldError document passes on Quarto 1')
+  equal(outcome(rendered, 'excluded-empty-q2'), 'fail options-invalid', 'an empty q2 mark fails the document')
+
+  local project = run_fixture('q2-project-mark', '--layer render')
+  equal(outcome(project, 'render/plain'), 'fail options-invalid', 'q2 in tests/_quarto.yml fails the document')
+  local project_code, project_out, project_err = run_stage('q2-project-mark', '--stage --q2-marked ' .. util.shell_quote(marks))
+  check(project_code == 0 and project_out == '' and util.read_file(marks) == ''
+    and project_err:find('tests/_quarto.yml', 1, true) ~= nil,
+    'a mark from tests/_quarto.yml lists no document', project_err)
+  run_stage('q2-project-mark', '--unstage')
 
   equal(run_stage('q2-selection', '--unstage'), 0, '--unstage exits 0')
   check(not util.exists(util.join(tests, '_extensions', 'local')), '--unstage removes the staged copy')
@@ -2432,13 +2512,43 @@ do
 end
 
 do
+  -- The second q2 call of the action, with a stand-in for q2 on the PATH.
+  local script = here .. '.github/actions/extension-test-q2/marked.sh'
+  local dir = util.absolute(here .. 'tests/_results/fake-q2')
+  pandoc.system.make_directory(dir, true)
+  util.write_file(util.join(dir, 'q2'), table.concat({
+    '#!/usr/bin/env bash',
+    'case "$3" in',
+    "  *pass*) printf 'Results: \\033[32m1 passed\\033[0m, 0 failed, 0 skipped\\n' ;;",
+    "  *skipped*) printf 'Results: 0 passed, 0 failed, 1 skipped\\n' ;;",
+    "  *) printf 'Results: 0 passed, 1 failed, 0 skipped\\n'; exit 1 ;;",
+    'esac',
+    '',
+  }, '\n'))
+  util.capture('chmod +x ' .. util.shell_quote(util.join(dir, 'q2')))
+  local list = util.join(dir, 'marked.txt')
+  local function marked(text)
+    util.write_file(list, text)
+    return util.capture('PATH=' .. util.shell_quote(dir) .. ':"$PATH" bash ' .. util.shell_quote(script) .. ' ' .. util.shell_quote(list))
+  end
+  local code, output = marked('/t/fails.qmd\tbroken\n/t/pass.qmd\t100% stale\n/t/skipped.qmd\tnot run\n/t/pass-two.qmd\tsecond\n')
+  equal(code, 0, 'a marked document that fails does not fail the step')
+  equal(util.trim(output), '::notice::/t/pass.qmd passes on q2 now. Remove its q2 mark: 100%25 stale\n'
+    .. '::notice::/t/pass-two.qmd passes on q2 now. Remove its q2 mark: second',
+    'only a marked document that q2 ran and passed gives a notice')
+  local empty_code, empty_output = marked('')
+  equal(empty_code .. ' ' .. util.trim(empty_output), '0 ', 'no marked document gives no call and no output')
+  util.remove_tree(dir)
+end
+
+do
   if util.capture('q2 --version') ~= 0 then
     io.stdout:write('skip q2 and the runner agree: q2 is not available\n')
   else
-    for _, fixture in ipairs({ { name = 'q2-selection', count = 2 }, { name = 'q2-fail', count = 3 } }) do
+    for _, fixture in ipairs({ { name = 'q2-selection', count = 3 }, { name = 'q2-fail', count = 3 } }) do
       local name = fixture.name
       local tests = util.absolute(util.join(FIXTURES, name, '_t'))
-      local results = run_fixture(name, '--layer render')
+      local results = name == 'q2-selection' and selection_results or run_fixture(name, '--layer render')
       local stage_code, listed = run_stage(name, '--stage')
       local documents = util.lines(listed)
       check(stage_code == 0 and #documents == fixture.count,
@@ -2950,6 +3060,8 @@ do
   equal(covers({ ['a.qmd'] = document(SIZE, PATTERN) }), 'options.size=a.qmd', 'a document with a pattern covers its items')
   equal(covers({ ['a.qmd'] = document(SIZE, 'run: {extension-test: {check: "true"}}') }), 'options.size=a.qmd',
     'a document with its own check covers its items')
+  equal(covers({ ['a.qmd'] = document(SIZE, PATTERN .. ', run: {extension-test: {q2: "A known failure."}}') }),
+    'options.size=a.qmd', 'a document with a `q2` mark covers its items, because the mark changes the q2 run only')
   equal(covers({ ['a.qmd'] = document(SIZE, 'html: {noErrors: true}') }), '', 'a document that asserts nothing covers nothing')
   equal(covers({ ['a.qmd'] = document(SIZE, 'html: {ensureFileRegexMatches: [[], ["a"]]}') }), '',
     'a pattern that must not match is not sufficient')
@@ -3216,6 +3328,125 @@ do
   else
     io.stdout:write('skip probe_slides: it needs node and a Chromium-based browser\n')
   end
+end
+
+io.stdout:write('# minimum version\n')
+
+do
+  local script = here .. '.github/actions/extension-test/minimum-version.sh'
+  local base = here .. 'tests/_results/minimum'
+
+  --- Run the script over a root that holds one manifest for each entry of
+  --- `required`. `false` writes a manifest with no `quarto-required`.
+  local function minimum(required)
+    util.remove_tree(base)
+    pandoc.system.make_directory(base, true)
+    for index, value in ipairs(required) do
+      local text = 'title: Demo\n'
+      if value then
+        text = text .. 'quarto-required: "' .. value .. '"\n'
+      end
+      util.write_file(string.format('%s/_extensions/e%d/_extension.yml', base, index), text)
+    end
+    local code, output = util.capture('bash ' .. util.shell_quote(script) .. ' ' .. util.shell_quote(base))
+    util.remove_tree(base)
+    return code, util.trim(output)
+  end
+
+  local code, output = minimum({ '>=1.9.38' })
+  equal(code .. ' ' .. output, '0 1.9.38', 'one extension gives its minimum')
+  code, output = minimum({ '>=1.9.38', '>=1.10.2' })
+  equal(code .. ' ' .. output, '0 1.10.2', 'two extensions give the higher minimum, compared as numbers')
+  code, output = minimum({ '>=1.10.2', '>=1.9.38' })
+  equal(code .. ' ' .. output, '0 1.10.2', 'the order of the extensions does not matter')
+
+  code, output = minimum({ '>=1.9.38', false })
+  check(code == 1 and output:find('e2/_extension.yml has no quarto-required', 1, true) ~= nil,
+    'a missing key is refused and names the manifest', output)
+  code, output = minimum({ '^1.9' })
+  check(code == 1 and output:find('quarto-required must be >=<version>', 1, true) ~= nil,
+    'a range that is not `>=` is refused', output)
+  code, output = minimum({})
+  check(code == 1 and output:find('no _extension.yml', 1, true) ~= nil, 'a root with no extension is refused', output)
+  code, output = minimum({ '>=1.9' })
+  check(code == 1 and output:find('quarto-required needs three parts, such as >=1.9.38', 1, true) ~= nil,
+    'a two-part version is refused, because no release has that name', output)
+end
+
+io.stdout:write('# workflow tag\n')
+
+do
+  local base = here .. 'tests/_results/workflow-tag'
+  local framework = here .. '_extensions/extension-test'
+  local current = tostring(schema._parse_yaml_text(util.read_file(framework .. '/_extension.yml')).version)
+
+  --- A caller of the reusable workflow at `ref`.
+  local function caller(ref)
+    return 'jobs:\n  test:\n    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@'
+      .. ref .. '\n'
+  end
+
+  --- Run the case over a repository that holds `files`.
+  local function tag_case(files)
+    util.remove_tree(base)
+    pandoc.system.make_directory(base, true)
+    for path, text in pairs(files) do
+      util.write_file(base .. '/' .. path, text)
+    end
+    local cases = {}
+    conformance.check_workflow_tag({ root = base, tests = base .. '/tests', extension_dir = framework },
+      function(entry) cases[#cases + 1] = entry end)
+    util.remove_tree(base)
+    local entry = cases[1] or {}
+    return #cases, entry, table.concat((entry.diagnostics or {}).warnings or {}, '|')
+  end
+
+  local count, entry, warning = tag_case({ ['.github/workflows/test.yml'] = caller('main') })
+  equal(count, 1, 'a repository gets one workflow tag case')
+  equal(entry.id, 'conformance/workflow-tag', 'the case has its id')
+  equal(entry.status, 'pass', 'a different reference is an advisory, not a failure')
+  check(warning:find('@main', 1, true) ~= nil and warning:find(current, 1, true) ~= nil,
+    'the advisory gives the reference and the version', warning)
+
+  count, entry, warning = tag_case({ ['.github/workflows/test.yaml'] = caller(current) })
+  equal(entry.status .. ' ' .. warning, 'pass ', 'the tag of the running version passes with no advisory')
+
+  local installed = 'tests/_extensions/mcanouil/extension-test/_extension.yml'
+  count, entry, warning = tag_case({
+    ['.github/workflows/test.yml'] = caller('1.2.3'),
+    [installed] = 'title: Extension Test\nversion: 1.2.3\n',
+  })
+  equal(entry.status .. ' ' .. warning, 'pass ', 'the installed runner gives the version, not the one that runs')
+
+  count, entry, warning = tag_case({
+    ['.github/workflows/a.yml'] = caller('1.2.3'),
+    ['.github/workflows/b.yml'] = 'jobs:\n  test:\n'
+      .. '    uses: "mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@1.0.0" # old\n',
+    [installed] = 'version: 1.2.3\n',
+  })
+  check(warning:find('b.yml', 1, true) ~= nil and warning:find('@1.0.0', 1, true) ~= nil
+    and warning:find('a.yml', 1, true) == nil, 'only the workflow that differs is named', warning)
+
+  count, entry, warning = tag_case({
+    ['.github/workflows/test.yml'] = 'jobs:\n  issue:\n'
+      .. '    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test-issue.yml@main\n'
+      .. '  test:\n    steps:\n      - uses: mcanouil/quarto-extension-test/.github/actions/extension-test@0.1.0\n',
+  })
+  check(warning:find('.github/workflows/extension-test-issue.yml@main', 1, true) ~= nil
+    and warning:find('.github/actions/extension-test@0.1.0', 1, true) ~= nil,
+    'every path of the repository that a workflow uses is checked and named', warning)
+
+  count, entry = tag_case({
+    ['.github/workflows/test.yml'] = 'jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v7\n'
+      .. '    # uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main\n',
+  })
+  equal(entry.status .. ' ' .. tostring(entry.failure and entry.failure.reason), 'skip no-caller',
+    'a workflow that does not call the reusable workflow, or only in a comment, gives a skip')
+  count, entry = tag_case({})
+  equal(entry.status, 'skip', 'a repository with no workflow gives a skip')
+
+  local results = run_fixture('clean', '--layer conformance')
+  equal(outcome(results, 'conformance/workflow-tag'), 'skip no-caller', 'the conformance layer runs the workflow tag case')
 end
 
 io.stdout:write('# version\n')

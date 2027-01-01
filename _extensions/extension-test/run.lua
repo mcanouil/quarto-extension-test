@@ -42,17 +42,7 @@ local schema = require('schema')
 --- The version the extension manifest declares. The release workflow rewrites
 --- `_extension.yml`, and nothing rewrites a constant, so a constant here goes
 --- stale at the first release and tells the catalogue the wrong thing.
-local VERSION = (function()
-  local text = util.read_file(pandoc.path.join({ script_dir, '_extension.yml' }))
-  if not text then
-    return 'unknown'
-  end
-  local ok, parsed = pcall(schema._parse_yaml_text, text)
-  if not ok or type(parsed) ~= 'table' or parsed.version == nil then
-    return 'unknown'
-  end
-  return tostring(parsed.version)
-end)()
+local VERSION = conformance.manifest_version(script_dir) or 'unknown'
 local LAYERS = { conformance = true, unit = true, render = true, smoke = true }
 
 local USAGE = [[
@@ -76,6 +66,7 @@ Options:
   --tap <path>          Write TAP 13. `-` means stdout. Default: stdout.
   --list                Print the plan and run nothing.
   --stage               Stage the extension, print the documents q2 can test, and stop.
+  --q2-marked <file>    With --stage, write the documents with a `q2` mark to a file.
   --unstage             Remove the staged extension, and stop.
   --quiet               Suppress the human summary on stderr.
   --version             Print the framework version.
@@ -161,6 +152,8 @@ local function parse_args(argv)
       options.list = true
     elseif flag == '--stage' then
       options.stage = true
+    elseif flag == '--q2-marked' then
+      options.q2_marked = value()
     elseif flag == '--unstage' then
       options.unstage = true
     elseif flag == '--quiet' then
@@ -180,6 +173,9 @@ local function parse_args(argv)
 
   if options.stage and options.unstage then
     return nil, '`--stage` and `--unstage` cannot be used together'
+  end
+  if options.q2_marked and not options.stage then
+    return nil, '`--q2-marked` needs `--stage`'
   end
   if options.shard and (options.stage or options.unstage) then
     return nil, '`--shard` cannot be used with `--stage` or `--unstage`'
@@ -376,6 +372,8 @@ end
 --- Standard output holds only the absolute path of each selected document,
 --- one for each line, so a caller can pass it to q2 as it is. Everything else
 --- goes to standard error. The staged copy is left in place for q2 to use.
+--- With `--q2-marked`, the documents with a `q2` mark go to that file, one
+--- line for each: the absolute path, a tab, and the reason.
 --- @param options table
 --- @return integer exit code
 local function stage_for_q2(options)
@@ -386,16 +384,28 @@ local function stage_for_q2(options)
   end
 
   local records = render.q2_documents(options, load_test_descriptors(options))
-  local included = 0
+  local included, marked = 0, {}
   for _, record in ipairs(records) do
     if record.included then
       included = included + 1
       io.stdout:write(record.absolute, '\n')
+    elseif record.marked then
+      -- One line for each document, whatever the reason holds.
+      local reason = record.reason:gsub('[\t\r\n]+', ' ')
+      marked[#marked + 1] = record.absolute .. '\t' .. reason .. '\n'
+      io.stderr:write(string.format('marked %s: %s\n', record.relative, reason))
     else
       io.stderr:write(string.format('skip %s: %s\n', record.relative, record.reason))
     end
   end
   io.stderr:write(string.format('%d of %d documents go to q2\n', included, #records))
+  if options.q2_marked then
+    local written, write_err = util.write_file(options.q2_marked, table.concat(marked))
+    if not written then
+      io.stderr:write('error: cannot write the marked documents: ' .. tostring(write_err) .. '\n')
+      return 2
+    end
+  end
   return 0
 end
 

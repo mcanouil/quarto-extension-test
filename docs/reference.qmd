@@ -99,6 +99,7 @@ q2 and quarto-cli do not see these lines as warnings or errors.
 | `warnings` | `default` or `exhaustive` | `default` | With `exhaustive`, each warning in a `noErrors` format must match a `printsMessage` entry at `WARN` that is not negated. A document with `exhaustive` and no `noErrors` format fails with `options-invalid`. |
 | `errors` | `default` or `strict` | `default` | With `strict`, a `shouldError` format passes only when the render exits with an error code and writes no output file. A log line at `ERROR` is not sufficient. Formats without `shouldError` ignore it. |
 | `check` | string | None | A shell command that runs after the assertions of each format pass. See "Check hook". |
+| `q2` | string | None | Why the document fails on q2. See "Known failures on q2". Only a document can set it. |
 | `coverage` | map | None | The settings of the coverage case, with one key, `exempt`. Only `tests/_quarto.yml` can set it. See "Coverage". |
 
 : The options under `_quarto.tests.run.extension-test`. {.striped .hover tbl-colwidths="[14,14,20,52]"}
@@ -146,6 +147,7 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua [options]
 | `--json <path>` | `tests/_results/results.json` | Where to write the result JSON. |
 | `--tap <path>` | `-` | Where to write TAP 13. `-` means standard output. |
 | `--stage` | Off | Stage the extension, write the absolute path of each document q2 can test to standard output, and the others with their reasons to standard error, then stop. See "Running on q2". |
+| `--q2-marked <file>` | Off | With `--stage`, write each document with a `q2` mark to the file, as its absolute path, a tab, and the reason. |
 | `--unstage` | Off | Remove the staged extension, and stop. |
 | `--list` | Off | Print the plan and run nothing. |
 | `--quiet` | Off | Leave out the summary on standard error. |
@@ -197,6 +199,8 @@ It checks that:
 - `_schema.yml` loads and has descriptors that are consistent with themselves: known types, patterns that compile, and examples, `const` values, and defaults that satisfy their own descriptors.
 - Shortcode entries use only the keys the schema allows, and each attribute group is `_any`, a Pandoc element, or a class or ID token.
 - `_dependencies.yml`, when it exists, is valid, and each vendored file is present, carries its licence, and matches its SHA-256 checksum.
+- The workflows that use `mcanouil/quarto-extension-test` use the tag of the installed runner.
+  See "Workflow tag".
 - `_extension.yml` and `_schema.yml` load with the YAML reader of Pandoc, a strict YAML 1.2 reader.
   The schema reader of the runner reads a subset of YAML, and accepts a duplicate key, a tab in the indentation, or a key indented less than its siblings.
   The case is `conformance/yaml-strict/<extension>/<file>`, and it fails with `yaml-strict`.
@@ -209,6 +213,17 @@ An extension with no `_schema.yml` or no `_dependencies.yml` gets a skip for tha
 So does a schema in the v1 vocabulary, with a message listing the keys to rename, because the runner validates v2 only.
 A `$schema` the runner does not recognise is a skip too.
 A schema with no `$schema` key is read as v2 and gets a warning asking you to declare it.
+
+### Workflow tag
+
+The case `conformance/workflow-tag` reads each file under `.github/workflows/` of the repository.
+It reads each `uses:` line that names `mcanouil/quarto-extension-test`, for a workflow or an action.
+It compares the reference after `@` with the version of the runner in `tests/_extensions/`.
+With no installed runner, it compares with the version of the runner that runs.
+
+- Each reference is that version: the case passes.
+- A reference differs, such as `@main` or an older tag: the case passes with a warning that names each path and reference.
+- No workflow names the repository: the case is a skip with the reason `no-caller`.
 
 ### Document options
 
@@ -536,7 +551,7 @@ It needs `contents: read` and nothing else.
 
 | Input | Type | Default | Description |
 | --- | --- | --- | --- |
-| `quarto-channels` | string | `'["release"]'` | A JSON array of Quarto channels, each run as its own job. |
+| `quarto-channels` | string | `'["release"]'` | A JSON array of Quarto channels, `release`, `pre-release` and `minimum`, each run as its own job. |
 | `shards` | number | `1` | The number of parallel jobs that share the test documents, from 1 to 8, for each Quarto channel. See "Shards". |
 | `node-version` | string | `""` | The Node.js version to set up for a check command. Empty means no Node.js setup. |
 | `playwright-browsers` | string | `""` | The Playwright browsers to install for a check command, such as `chromium`. Empty means no install. It needs `node-version`, and the action fails without it. |
@@ -562,6 +577,51 @@ Before that release, setting `q2-channels` fails the `test-q2` job.
 The companion workflow `.github/workflows/extension-test-issue.yml` opens or updates a single issue naming the failed cases.
 It takes no input.
 Call it as a second job of the same run, and grant `issues: write` to that job alone.
+
+### Workflow file
+
+This is the workflow file for an extension repository.
+
+```yaml
+# .github/workflows/test.yml
+name: Test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["_extensions/**", "tests/**", ".github/workflows/test.yml"]
+  push:
+    branches: [main]
+    paths: ["_extensions/**", "tests/**", ".github/workflows/test.yml"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ github.event.pull_request.draft != true }}
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@<version>
+    with:
+      quarto-channels: ${{ github.event_name == 'push' && '["release", "minimum"]' || '["release"]' }}
+      q2-channels: '["release"]'
+```
+
+The `release` channel runs on each pull request and on each push to `main`.
+The `minimum` channel installs the version that `quarto-required` names, and runs on a push to `main` only.
+When `quarto-required` is above the current release of Quarto, write `pre-release` in place of `release`.
+When the minimum is the version of that channel, leave `minimum` out, because it installs the same build twice.
+
+The `minimum` channel reads the `quarto-required` of each `_extensions/<name>/_extension.yml` at the root of the repository, and installs the highest one.
+It needs three parts, such as `>=1.9.38`, and the action fails for another form or a missing key.
+The runner needs Quarto 1.6.39 or newer.
+The channel takes effect from version 0.11.0.
+
+Replace `<version>` with the version of the runner in `tests/_extensions/`, which must be a release.
+The conformance layer warns when the two differ.
 
 ### Shards
 
@@ -619,6 +679,8 @@ It leaves a document out of the q2 run in these cases:
 | A format has a `printsMessage` entry. | q2 matches its own diagnostics, and never the quarto-cli log. |
 | The document, or the project default, sets `warnings: exhaustive`. | This rule exists in the runner only. |
 | A format sets `shouldError`, and the document or the project default sets `errors: strict`. | This rule exists in the runner only. |
+| No format has a must-match pattern, `fileExists`, or `shouldError`. | q2 passes such a document also when the extension did not load. |
+| The document sets `run.extension-test.q2`. | It is a known failure. See "Known failures on q2". |
 
 : Why a document does not go to q2. {.striped .hover tbl-colwidths="[50,50]"}
 
@@ -627,6 +689,43 @@ The check hook does not take a document out, because q2 ignores it.
 The runner also leaves out the demo document, every project case, and any document that it cannot read or validate.
 The runner cannot find one difference from the front matter.
 A `shouldError` document that relies on a missing bibliography stays in the q2 run, and fails on q2.
+
+A must-match pattern is a pattern in the first list of `ensureFileRegexMatches` or `ensureTypstFileRegexMatches`.
+
+### Known failures on q2
+
+Set `q2` when a document passes with quarto-cli and fails on q2.
+The value is a reason in words.
+If an issue exists upstream, name it.
+
+```yaml
+_quarto:
+  tests:
+    run:
+      extension-test:
+        q2: "Reveal.js plugins are not loaded, quarto-dev/q2#1614"
+    revealjs:
+      ensureFileRegexMatches:
+        - ["data-plugin-ready"]
+```
+
+The mark changes the q2 run only.
+quarto-cli renders and judges the document as before.
+The q2 job runs each marked document alone, after the other documents.
+A failure there prints nothing and does not fail the job.
+A pass gives a notice that names the document and its reason, so that you can remove the mark.
+
+The second run needs an installed runner that knows the mark.
+With an older runner, the q2 job runs no marked document.
+
+`tests/_quarto.yml` cannot set `q2`, and each document then fails with `options-invalid`.
+An empty value fails in the same way.
+To find the marks of a repository, run `grep -r 'q2:' tests/`.
+
+A `shouldError` document passes on q2 when the render fails for any reason, such as a filter that does not load.
+Next to it, keep a second document that uses the extension correctly, renders, and has a must-match pattern.
+A missing or broken extension then fails on that document.
+A `printsMessage` entry does not help, because a document with one is left out of the q2 run.
 
 A failure on the `nightly` channel is a warning.
 A failure on the `release` channel fails the run, so the issue job reports it.

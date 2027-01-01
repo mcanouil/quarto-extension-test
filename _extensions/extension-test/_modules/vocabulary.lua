@@ -94,13 +94,40 @@ function M.known_keys()
   return keys
 end
 
+--- The keys whose first list holds patterns that the output must match.
+local MUST_MATCH = { ensureFileRegexMatches = true, ensureTypstFileRegexMatches = true }
+
+--- Whether a format asserts something that only a working extension gives.
+---
+--- q2 passes a document with `noErrors` alone when its shortcode or plugin is
+--- missing. A policy conflict counts, because q2 fails it.
+--- @param format table a format entry from `frontmatter.spec`
+--- @return boolean
+local function judges(format)
+  if format.policy == 'shouldError' or (format.problem and format.problem.reason == 'policy-conflict') then
+    return true
+  end
+  for _, assertion in ipairs(format.assertions) do
+    if assertion.key == 'fileExists' then
+      return true
+    end
+    if MUST_MATCH[assertion.key] and type(assertion.value) == 'table' then
+      local first = assertion.value[1]
+      if type(first) == 'table' and next(first) ~= nil then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 --- Decide whether `q2 call test` can judge a test document.
 --- The rules match the measurements of q2 `0.34.0`. The check hook does not
 --- take a document out, because q2 ignores the option. A policy conflict stays
 --- in, because q2 fails it too.
 --- @param spec table the specification from `frontmatter.spec`
 --- @param settings table the options from `frontmatter.options`
---- @return table {included = boolean, reason = string|nil}
+--- @return table {included = boolean, marked = boolean|nil, reason = string|nil}
 function M.q2_selection(spec, settings)
   local function excluded(reason)
     return { included = false, reason = reason }
@@ -136,6 +163,17 @@ function M.q2_selection(spec, settings)
         return excluded('`errors: strict` is a rule of this runner only')
       end
     end
+  end
+  local judged = false
+  for _, format in ipairs(spec.formats) do
+    judged = judged or judges(format)
+  end
+  if not judged then
+    return excluded('nothing that q2 can judge')
+  end
+  -- Last, so that only a document q2 would run otherwise is listed as marked.
+  if settings.q2 then
+    return { included = false, marked = true, reason = settings.q2 }
   end
   return { included = true }
 end

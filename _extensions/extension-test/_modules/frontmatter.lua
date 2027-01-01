@@ -363,6 +363,22 @@ function M.declares_tests(path)
   return parsed ~= nil and type(parsed._quarto) == 'table' and parsed._quarto.tests ~= nil
 end
 
+--- Why the `q2` mark of a document is not allowed.
+---
+--- `quarto inspect` merges the project block into each document, so only the
+--- project block tells where a mark comes from.
+--- @param settings table the options from `M.options`
+--- @param block any `_quarto.tests` of the project
+--- @return string|nil message
+function M.q2_problem(settings, block)
+  local run = type(block) == 'table' and type(block.run) == 'table' and block.run or {}
+  local declared = type(run['extension-test']) == 'table' and run['extension-test'] or {}
+  if settings.q2 == nil or declared.q2 == nil then
+    return nil
+  end
+  return '`tests/_quarto.yml` sets `_quarto.tests.run.extension-test.q2`, and only a document can set it, because a mark belongs to one document.'
+end
+
 --- What the tests project sets under `_quarto.tests` that it may not.
 ---
 --- Only `_quarto.tests.run.extension-test` is allowed there, because q2 reads

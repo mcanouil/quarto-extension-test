@@ -255,18 +255,18 @@ quarto pandoc lua _extensions/extension-test/run.lua \
 The summary goes to standard error:
 
 ```txt
-  conformance  ok    8 passed, 0 failed, 2 skipped
+  conformance  ok    8 passed, 0 failed, 3 skipped
   unit         skip  0 passed, 0 failed, 1 skipped
   render       skip  0 passed, 0 failed, 1 skipped
   smoke        ok    4 passed, 0 failed, 0 skipped
-  PASS: 16 cases, 12 passed, 0 failed, 4 skipped, 0 warnings
+  PASS: 17 cases, 12 passed, 0 failed, 5 skipped, 0 warnings
 ```
 
 The TAP goes to standard output:
 
 ```txt
 TAP version 13
-1..16
+1..17
 ok 1 - conformance/manifest/clean
 ok 2 - conformance/path/clean/shortcodes/clean.lua
 ok 3 - conformance/schema/clean
@@ -277,12 +277,13 @@ ok 7 - conformance/yaml-strict/clean/_extension.yml
 ok 8 - conformance/yaml-strict/clean/_schema.yml
 ok 9 - conformance/document-options/clean # SKIP no-documents
 ok 10 - conformance/coverage/clean
-ok 11 - unit/discover # SKIP no-unit-tests
-ok 12 - render/discover # SKIP no-test-document
-ok 13 - smoke/generated/clean-options-defaults/html
-ok 14 - smoke/generated/clean-options-full/html
-ok 15 - smoke/generated/clean-shortcode-clean-minimal/html
-ok 16 - smoke/generated/clean-shortcode-clean-full/html
+ok 11 - conformance/workflow-tag # SKIP no-caller
+ok 12 - unit/discover # SKIP no-unit-tests
+ok 13 - render/discover # SKIP no-test-document
+ok 14 - smoke/generated/clean-options-defaults/html
+ok 15 - smoke/generated/clean-options-full/html
+ok 16 - smoke/generated/clean-shortcode-clean-minimal/html
+ok 17 - smoke/generated/clean-shortcode-clean-full/html
 ```
 
 The unit and render layers had nothing to run, and say so.
@@ -314,7 +315,7 @@ permissions:
 
 jobs:
   test:
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@main
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test.yml@<version>
     with:
       quarto-channels: '["release", "pre-release"]'
   issue:
@@ -323,9 +324,11 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test-issue.yml@main
+    uses: mcanouil/quarto-extension-test/.github/workflows/extension-test-issue.yml@<version>
 ```
 
+Replace `<version>` with the version of the runner in `tests/_extensions/`, which must be a release.
+The conformance layer warns when the two differ.
 A failing pull request shows up on the pull request itself, so the issue is kept for the scheduled run.
 The `issues: write` permission belongs to the `issue` job alone.
 Leave that job out, and the workflow needs nothing beyond `contents: read`.

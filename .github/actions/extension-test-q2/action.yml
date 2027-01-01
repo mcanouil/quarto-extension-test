@@ -103,6 +103,8 @@ runs:
 
     # The runner writes only the absolute paths of the selected documents to
     # standard output, one for each line, and everything else to standard error.
+    # The marked documents go to a file of their own. An installed runner can be
+    # older than this action, so the flag goes only to a runner whose file names it.
     - name: Stage the extension
       id: stage
       shell: bash
@@ -112,13 +114,19 @@ runs:
       run: |
         set -euo pipefail
         documents_file="${RUNNER_TEMP}/q2-documents.txt"
+        marked_file="${RUNNER_TEMP}/q2-marked.txt"
+        : > "${marked_file}"
+        marked_flag=()
+        if grep -q -- '--q2-marked' "${RUNNER_PATH}"; then
+          marked_flag=(--q2-marked "${marked_file}")
+        fi
         # Word splitting is deliberate: `args` is a command line, not one path.
         # shellcheck disable=SC2086
-        quarto pandoc lua "${RUNNER_PATH}" --stage ${RUNNER_ARGS} > "${documents_file}"
+        quarto pandoc lua "${RUNNER_PATH}" --stage "${marked_flag[@]}" ${RUNNER_ARGS} > "${documents_file}"
         count="$(wc -l < "${documents_file}" | tr -d ' ')"
         printf 'count=%s\n' "${count}" >> "${GITHUB_OUTPUT}"
         if [[ "${count}" -eq 0 ]]; then
-          printf '::notice::No test document can go to q2, so q2 call test did not run.\n'
+          printf '::notice::No test document can go to q2, so the required q2 call test did not run.\n'
         fi
 
     # q2 refuses `q2 call test` with no document, so an empty selection skips
@@ -130,6 +138,17 @@ runs:
         set -euo pipefail
         mapfile -t documents < "${RUNNER_TEMP}/q2-documents.txt"
         q2 call test "${documents[@]}"
+
+    # A marked document is expected to fail, so this step cannot fail the job.
+    # It runs when the selection is empty, and when the step before it failed.
+    - name: Run q2 call test on the marked documents
+      if: ${{ !cancelled() && steps.stage.outcome == 'success' }}
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        bash "${ACTION_PATH}/marked.sh" "${RUNNER_TEMP}/q2-marked.txt"
 
     # Only a stage step that ran can leave a staged copy, and Quarto is on
     # PATH by then.
