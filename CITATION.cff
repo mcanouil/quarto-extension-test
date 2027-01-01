@@ -10,4 +10,4 @@ repository-code: "https://github.com/mcanouil/quarto-extension-test"
 url: "https://m.canouil.dev/quarto-extension-test/"
 license: "MIT License"
 date-released: "2027-01-01"
-version: 0.11.0
+version: 0.11.1
