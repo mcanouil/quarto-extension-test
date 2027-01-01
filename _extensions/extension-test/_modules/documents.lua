@@ -58,7 +58,7 @@ end
 --- Whether a `_quarto.tests` block sets `shouldError` for a format.
 --- @param meta table Pandoc metadata
 --- @return boolean
-local function expects_error(meta)
+function M.expects_error(meta)
   local quarto = meta._quarto
   local block = pandoc.utils.type(quarto) == 'table' and quarto.tests or nil
   if pandoc.utils.type(block) ~= 'table' then
@@ -157,7 +157,7 @@ function M.check_text(text, name, loaded)
   if not ok then
     return nil, tostring(doc)
   end
-  if expects_error(doc.meta) then
+  if M.expects_error(doc.meta) then
     return nil, nil
   end
 

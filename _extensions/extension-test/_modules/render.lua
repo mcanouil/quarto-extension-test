@@ -62,7 +62,7 @@ end
 --- @param prefix string|nil
 --- @param found table[]|nil
 --- @return table[] entries {relative, project}
-local function collect(base, prefix, found)
+function M.collect(base, prefix, found)
   prefix = prefix or ''
   found = found or {}
   for _, name in ipairs(util.list_dir(base)) do
@@ -71,7 +71,7 @@ local function collect(base, prefix, found)
     if util.is_dir(absolute) then
       if not is_ignored(relative .. '/') then
         if stage.missing_project(absolute) then
-          collect(absolute, relative, found)
+          M.collect(absolute, relative, found)
         else
           found[#found + 1] = { relative = relative, project = true }
         end
@@ -95,7 +95,7 @@ end
 --- @return table[] documents {relative, absolute, origin, project, default_policy, ignores_exhaustive}
 function M.discover(root, tests)
   local documents = {}
-  for _, entry in ipairs(collect(tests)) do
+  for _, entry in ipairs(M.collect(tests)) do
     documents[#documents + 1] = {
       relative = entry.relative,
       absolute = util.join(tests, entry.relative),
@@ -181,6 +181,20 @@ function M.project_main(dir)
   return util.join(dir, inputs[1]), nil
 end
 
+--- Why the options that the files of a document set themselves are refused.
+--- @param document table from `M.discover`
+--- @param main string absolute path of the document that carries the block
+--- @return string|nil problem
+local function own_problem(document, main)
+  local problem = frontmatter.own_problem(main)
+  if document.project then
+    for _, name in ipairs(stage.PROJECT_FILES) do
+      problem = problem or frontmatter.own_problem(util.join(document.absolute, name))
+    end
+  end
+  return problem
+end
+
 --- A check of each `q2` mark against the tests project.
 ---
 --- The project block costs a `quarto inspect`, so it is read at the first mark
@@ -224,6 +238,7 @@ local function q2_reason(options, document, descriptors, check_mark)
   end
   local stem = pandoc.path.filename(document.relative):gsub('%.qmd$', '')
   local settings, options_err = frontmatter.options(spec.run, descriptors, stem)
+  options_err = options_err or own_problem(document, document.absolute)
   if options_err then
     return '`run.extension-test` does not validate: ' .. options_err
   end
@@ -952,7 +967,7 @@ function M.execute(options, documents, descriptors, layer, emit)
       end
       local run_warnings = frontmatter.unknown_run_keys(spec.run)
       if document.project then
-        for _, entry in ipairs(collect(document.absolute)) do
+        for _, entry in ipairs(M.collect(document.absolute)) do
           local path = util.join(document.absolute, entry.relative)
           if not entry.project and path ~= inspected and frontmatter.declares_tests(path) then
             run_warnings[#run_warnings + 1] = string.format(
@@ -967,6 +982,7 @@ function M.execute(options, documents, descriptors, layer, emit)
         goto continue
       end
       local settings, options_err = frontmatter.options(spec.run, descriptors, stem)
+      options_err = options_err or own_problem(document, inspected)
       options_err = options_err or check_mark(settings)
       if options_err then
         emit_document('fail', 'inspect', 'options-invalid', options_err, run_warnings)

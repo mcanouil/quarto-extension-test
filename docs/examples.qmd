@@ -244,7 +244,8 @@ _quarto:
 
 ## A run from start to finish
 
-This is the repository's `clean` fixture, an extension with one shortcode and a `_schema.yml`, and no authored test document:
+This is the repository's `clean` fixture, an extension with one shortcode and a `_schema.yml`, and no authored test document.
+Its tests project exempts the items of the schema from the coverage case, so the run passes:
 
 ```bash
 quarto pandoc lua _extensions/extension-test/run.lua \
@@ -254,18 +255,18 @@ quarto pandoc lua _extensions/extension-test/run.lua \
 The summary goes to standard error:
 
 ```txt
-  conformance  ok    7 passed, 0 failed, 3 skipped
+  conformance  ok    8 passed, 0 failed, 3 skipped
   unit         skip  0 passed, 0 failed, 1 skipped
   render       skip  0 passed, 0 failed, 1 skipped
   smoke        ok    4 passed, 0 failed, 0 skipped
-  PASS: 16 cases, 11 passed, 0 failed, 5 skipped, 0 warnings
+  PASS: 17 cases, 12 passed, 0 failed, 5 skipped, 0 warnings
 ```
 
 The TAP goes to standard output:
 
 ```txt
 TAP version 13
-1..16
+1..17
 ok 1 - conformance/manifest/clean
 ok 2 - conformance/path/clean/shortcodes/clean.lua
 ok 3 - conformance/schema/clean
@@ -275,13 +276,14 @@ ok 6 - conformance/vendored/clean # SKIP no-dependency-manifest
 ok 7 - conformance/yaml-strict/clean/_extension.yml
 ok 8 - conformance/yaml-strict/clean/_schema.yml
 ok 9 - conformance/document-options/clean # SKIP no-documents
-ok 10 - conformance/workflow-tag # SKIP no-caller
-ok 11 - unit/discover # SKIP no-unit-tests
-ok 12 - render/discover # SKIP no-test-document
-ok 13 - smoke/generated/clean-options-defaults/html
-ok 14 - smoke/generated/clean-options-full/html
-ok 15 - smoke/generated/clean-shortcode-clean-minimal/html
-ok 16 - smoke/generated/clean-shortcode-clean-full/html
+ok 10 - conformance/coverage/clean
+ok 11 - conformance/workflow-tag # SKIP no-caller
+ok 12 - unit/discover # SKIP no-unit-tests
+ok 13 - render/discover # SKIP no-test-document
+ok 14 - smoke/generated/clean-options-defaults/html
+ok 15 - smoke/generated/clean-options-full/html
+ok 16 - smoke/generated/clean-shortcode-clean-minimal/html
+ok 17 - smoke/generated/clean-shortcode-clean-full/html
 ```
 
 The unit and render layers had nothing to run, and say so.

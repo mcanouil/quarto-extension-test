@@ -47,3 +47,15 @@ options:
     type: string
     pattern: "\\S"
     description: "Why the document fails on q2. It leaves the q2 selection, and only a document can set it."
+
+  coverage:
+    type: object
+    additionalProperties: false
+    description: "The settings of the coverage case. Allowed in `tests/_quarto.yml` only."
+    properties:
+      exempt:
+        type: object
+        description: "The items that no test document covers, each with the reason."
+        additionalProperties:
+          type: string
+          pattern: "\\S"

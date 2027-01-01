@@ -11,6 +11,7 @@
 local util = require('util')
 local schema = require('schema')
 local documents = require('documents')
+local coverage = require('coverage')
 
 local M = {}
 
@@ -1022,6 +1023,13 @@ function M.run(options, emit)
     return {}
   end
 
+  local test_schema, test_err = schema.load_schema(util.join(options.extension_dir, 'test-schema.yml'))
+  if not test_schema then
+    emit(case('conformance/harness/test-schema', 'fail',
+      'the framework cannot read its own test descriptors: ' .. tostring(test_err),
+      'discover', 'harness-error'))
+  end
+
   for _, ext in ipairs(extensions) do
     ext.manifest = check_manifest(ext, manifest_schema, emit)
     ext.schema = check_schema(ext, options.severity, emit)
@@ -1029,6 +1037,8 @@ function M.run(options, emit)
     M.check_strict_yaml(ext, emit)
     documents.check(ext, options.tests, emit)
   end
+  coverage.run(extensions, options.tests,
+    coverage.settings(options.tests, test_schema and test_schema.options or {}), emit)
 
   M.check_workflow_tag(options, emit)
 

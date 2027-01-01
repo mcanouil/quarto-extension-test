@@ -59,7 +59,7 @@ end
 --- The declared types of a descriptor, always as a list.
 --- @param descriptor table
 --- @return string[]
-local function types_of(descriptor)
+function M.types_of(descriptor)
   local declared = descriptor.type
   if type(declared) == 'table' then
     return declared
@@ -213,7 +213,7 @@ local function candidates(descriptor, depth)
     add(descriptor.examples[1], 'example', true)
   end
 
-  for _, name in ipairs(types_of(descriptor)) do
+  for _, name in ipairs(M.types_of(descriptor)) do
     local value, ok = derive_typed(descriptor, name, depth)
     add(value, 'type:' .. tostring(name), ok)
   end
@@ -221,7 +221,7 @@ local function candidates(descriptor, depth)
   -- Last resort for a constraint the type default does not satisfy. Every
   -- probe is still validated, so a wrong guess is discarded rather than
   -- emitted.
-  local declared = types_of(descriptor)
+  local declared = M.types_of(descriptor)
   local stringish = #declared == 0
   for _, name in ipairs(declared) do
     if name == 'string' or name == 'content' then

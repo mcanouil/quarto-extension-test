@@ -1,0 +1,8 @@
+$schema: https://m.canouil.dev/quarto-wizard/assets/schema/v2/extension-schema.json
+
+optionsKey: keyed-options
+
+options:
+  on:
+    type: boolean
+    default: true
