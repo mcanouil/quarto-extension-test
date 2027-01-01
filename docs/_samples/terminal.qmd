@@ -47,7 +47,7 @@ $ quarto pandoc lua _extensions/extension-test/run.lua \
   render       skip  0 passed, 0 failed, 1 skipped
   smoke        ok    1 passed, 0 failed, 1 skipped
   FAIL conformance/pattern/patt/options.code/pattern
-       conformance: `options.code.pattern` does not compile: unsupported quantifier applied to a group
+       conformance: `options.code.pattern` does not compile: unsupported unbounded quantifier applied to a group
   FAIL conformance/coverage/patt
        conformance: no test document that asserts something sets `options.code` to a value other than the default
   FAIL: 15 cases, 7 passed, 2 failed, 6 skipped, 0 warnings
@@ -71,7 +71,7 @@ not ok 4 - conformance/pattern/patt/options.code/pattern
   ---
   stage: "conformance"
   reason: "pattern-uncompilable"
-  message: "`options.code.pattern` does not compile: unsupported quantifier applied to a group"
+  message: "`options.code.pattern` does not compile: unsupported unbounded quantifier applied to a group"
   ...
 ok 5 - conformance/defaults/patt
 ok 6 - conformance/vendored/patt # SKIP no-dependency-manifest

@@ -815,6 +815,8 @@ end
 --- Only some versions of Pandoc refuse a duplicate key, so the check does not
 --- rely on them. It reads block mappings and lists by indentation, and skips
 --- comments and block scalars. A flow mapping is not read.
+--- The schema reader cannot replace it: it stops at the first construct that it
+--- does not support, so it would miss a duplicate key after one.
 --- @param text string
 --- @return string|nil key
 --- @return integer|nil line
@@ -869,8 +871,8 @@ end
 --- Read `_extension.yml` and `_schema.yml` with the YAML reader of Pandoc.
 ---
 --- The schema reader of this framework reads a subset of YAML, and accepts
---- input that a strict YAML 1.2 reader refuses, such as a duplicate key, a
---- tab in the indentation, or a key indented less than its siblings.
+--- input that a strict YAML 1.2 reader refuses, such as a plain value that
+--- starts with a backtick, `@` or `%`, or that holds a second `: `.
 --- Leading blank lines and a leading `---` line are removed first, because
 --- Pandoc reads a `---` line followed by a blank line as a rule, not as the
 --- start of a metadata block.

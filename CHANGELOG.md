@@ -8,6 +8,9 @@
 - feat: Fail conformance when no test document sets an item of `_schema.yml` to a value other than its default. The new case is `conformance/coverage/<extension>`, and `coverage.exempt` in `tests/_quarto.yml` lists the exceptions, each with a reason. (#77)
 - fix: Raise the minimum Quarto version of the extension to 1.6.39. (#75)
 - fix: Leave a test document that q2 cannot judge, such as one with `noErrors` only, out of the q2 run. (#76)
+- fix: Read a list that starts on the dash line of its parent, such as `- - 'first'`, in test documents and schema files, so that the options such a document tests count as covered. (#79)
+- fix: Check patterns that were skipped before, such as `a{2}`, `(ab)?` and `\b`, and match `.`, `\w` and `[^a]` against whole characters, as JavaScript does. (#79)
+- fix: Fail `conformance/schema` when `_schema.yml` repeats a key. Only `conformance/yaml-strict` reported it before. (#79)
 
 ## 0.10.0 (2026-12-31)
 

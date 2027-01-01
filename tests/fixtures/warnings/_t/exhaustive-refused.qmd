@@ -10,7 +10,7 @@ _quarto:
       noErrors: true
       printsMessage:
         level: WARN
-        regex: "on purpose{1}"
+        regex: "(on purpose)+"
 ---
 
 {{< warns >}}

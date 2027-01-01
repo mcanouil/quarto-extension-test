@@ -202,7 +202,8 @@ It checks that:
 - The workflows that use `mcanouil/quarto-extension-test` use the tag of the installed runner.
   See "Workflow tag".
 - `_extension.yml` and `_schema.yml` load with the YAML reader of Pandoc, a strict YAML 1.2 reader.
-  The schema reader of the runner reads a subset of YAML, and accepts a duplicate key, a tab in the indentation, or a key indented less than its siblings.
+  The schema reader of the runner reads a subset of YAML, and accepts some values that are not valid YAML.
+  Examples are an unquoted value that starts with a backtick, `@` or `%`, and an unquoted value that contains a second colon followed by a space.
   The case is `conformance/yaml-strict/<extension>/<file>`, and it fails with `yaml-strict`.
 - The test documents set only the options that `_schema.yml` declares.
   See "Document options".

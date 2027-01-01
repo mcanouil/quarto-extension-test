@@ -681,6 +681,8 @@ do
   local compiled = schema._compile_pattern('^here$')
   check(assertions.matches('a\nhere\nb', compiled, true), 'an anchored pattern matches one line of a file')
   check(not assertions.matches('a\nhere\nb', compiled, false), 'without the line rule, the anchor is the whole text')
+  check(assertions.matches('a\né\nb', schema._compile_pattern('a[\\s\\S]*b'), true),
+    'a class of a shorthand and its opposite matches across lines')
   local dot = schema._compile_pattern('Backup.*enabled')
   check(not assertions.matches('Backup\nlater enabled', dot, true)
     and not assertions.matches('Backup\nlater enabled', dot, false),
@@ -714,7 +716,7 @@ do
   local flat = assertions.pattern_pair('ensureFileRegexMatches', { 'here' }, 'here', true, 'f')
   check(#flat == 1 and flat[1].status == 'fail' and flat[1].message:find('assertion-invalid', 1, true) == 1,
     'a flat list of patterns is invalid')
-  local refused = assertions.pattern_pair('ensureFileRegexMatches', { { 'x{2}' } }, 'xx', true, 'f')
+  local refused = assertions.pattern_pair('ensureFileRegexMatches', { { '(x)+' } }, 'xx', true, 'f')
   check(refused[1].status == 'skip' and refused[1].message:find('pattern-unsupported', 1, true) == 1,
     'a pattern the compiler refuses is a skip')
 
@@ -774,7 +776,7 @@ do
   equal(#assertions.unexpected_warnings(expected, {}), 0, 'no warning gives nothing unexpected')
   local _, unusable = assertions.unexpected_warnings({
     { key = 'printsMessage', class = 'executed', value = {
-      { level = 'WARN', regex = 'x{2}' },
+      { level = 'WARN', regex = '(x)+' },
       { regex = 'warns' },
       { level = 'ERROR', regex = 'boom' },
       { level = 'WARN', regex = 'y', negate = true },
@@ -1584,7 +1586,7 @@ do
   -- The escape itself, not the wording around it. The reason is shared with
   -- every other pattern that does not compile, and the prose belongs to the
   -- vendored validator, which is free to reword it.
-  check(escape_case ~= nil and escape_case.failure.message:find('\\b', 1, true) ~= nil,
+  check(escape_case ~= nil and escape_case.failure.message:find('\\B', 1, true) ~= nil,
     'the escape failure names the escape', escape_case and escape_case.failure.message)
 
   local alternation = run_fixture('anchored-alternation', '--layer conformance')
@@ -3062,6 +3064,9 @@ do
     'a document with its own check covers its items')
   equal(covers({ ['a.qmd'] = document(SIZE, PATTERN .. ', run: {extension-test: {q2: "A known failure."}}') }),
     'options.size=a.qmd', 'a document with a `q2` mark covers its items, because the mark changes the q2 run only')
+  equal(covers({ ['a.qmd'] = '---\n' .. SIZE .. '_quarto:\n  tests:\n    html:\n      ensureFileRegexMatches:\n'
+    .. "        - - 'a'\n          - 'b'\n        - - 'c'\n---\n\na b\n" }),
+    'options.size=a.qmd', 'the patterns of a list nested on the dash line count')
   equal(covers({ ['a.qmd'] = document(SIZE, 'html: {noErrors: true}') }), '', 'a document that asserts nothing covers nothing')
   equal(covers({ ['a.qmd'] = document(SIZE, 'html: {ensureFileRegexMatches: [[], ["a"]]}') }), '',
     'a pattern that must not match is not sufficient')
@@ -3225,11 +3230,11 @@ do
   equal(duplicate('"a": 1\n' .. "'a': 2\n"), 'a@2', 'a quoted key counts as the bare key')
   local results = run_fixture('yaml-strict', '--layer conformance')
   equal(outcome(results, 'conformance/schema/strict'), 'pass nil',
-    'the schema reader of the framework accepts a duplicate key')
+    'the schema reader of the framework accepts a plain value that starts with a backtick')
   local strict = find_case(results, 'conformance/yaml-strict/strict/_schema.yml')
   check(strict and strict.status == 'fail' and strict.failure.reason == 'yaml-strict'
-    and strict.failure.message:find('duplicate key "colour"', 1, true) ~= nil,
-    'a strict YAML reader refuses a duplicate key in `_schema.yml`', strict and strict.failure.message)
+    and strict.failure.message:find('a strict YAML reader refuses `_schema.yml`', 1, true) ~= nil,
+    'a strict YAML reader refuses that value in `_schema.yml`', strict and strict.failure.message)
   equal(outcome(results, 'conformance/yaml-strict/strict/_extension.yml'), 'pass nil',
     'a leading blank line and a leading `---` line do not fail `_extension.yml`')
   local blank = find_case(results, 'conformance/yaml-strict/blank/_schema.yml')
