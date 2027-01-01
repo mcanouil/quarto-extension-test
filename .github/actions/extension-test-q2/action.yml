@@ -110,7 +110,9 @@ runs:
       run: |
         set -euo pipefail
         typst="$(bash "${ACTION_PATH}/typst-path.sh")"
-        printf 'QUARTO_TYPST=%s\n' "${typst}" >> "${GITHUB_ENV}"
+        if [[ -n "${typst}" ]]; then
+          printf 'QUARTO_TYPST=%s\n' "${typst}" >> "${GITHUB_ENV}"
+        fi
 
     # The runner writes only the absolute paths of the selected documents to
     # standard output, one for each line, and everything else to standard error.

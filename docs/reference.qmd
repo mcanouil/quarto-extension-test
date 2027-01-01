@@ -669,6 +669,7 @@ The job runs once for each channel.
 It downloads q2 from the `quarto-dev/q2` releases and checks the archive against `checksums.sha256`.
 It also installs the latest pandoc, because q2 needs pandoc 3.11 or newer.
 For Typst documents, it sets `QUARTO_TYPST` to the typst that Quarto ships, unless the variable is already set.
+If Quarto has no typst, the job gives a warning, and q2 looks for typst on the `PATH`.
 It installs no TeX distribution, so q2 cannot render a document to `pdf`.
 Then it calls `q2 call test` on the documents that q2 can judge.
 

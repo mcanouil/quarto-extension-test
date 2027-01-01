@@ -2559,13 +2559,15 @@ do
   util.remove_tree(dir)
   write_executable(util.join(dir, 'quarto'),
     '#!/usr/bin/env bash\nprintf "%s\\n" ' .. util.shell_quote(dir) .. ' /the/share/path\n')
-  local function typst_path(variable)
-    return util.capture('QUARTO_TYPST=' .. util.shell_quote(variable) .. ' PATH=' .. util.shell_quote(dir)
-      .. ':"$PATH" bash ' .. util.shell_quote(script))
+  local function typst_path(variable, redirect)
+    return util.capture('(QUARTO_TYPST=' .. util.shell_quote(variable) .. ' PATH=' .. util.shell_quote(dir)
+      .. ':"$PATH" bash ' .. util.shell_quote(script) .. (redirect or '') .. ')')
   end
   local missing_code, missing_output = typst_path('')
-  check(missing_code ~= 0 and missing_output:find('Error: Quarto has no typst at ' .. typst, 1, true) ~= nil,
-    'a Quarto without typst fails and names the file', missing_output)
+  check(missing_code == 0 and missing_output:find('::warning::Quarto has no typst at ' .. typst, 1, true) == 1,
+    'a Quarto without typst gives a warning that names the file, and does not fail', missing_output)
+  local _, missing_path = typst_path('', ' 2>/dev/null')
+  equal(missing_path, '', 'a Quarto without typst gives no path')
   write_executable(typst, '#!/usr/bin/env bash\n')
   local code, output = typst_path('')
   equal(code .. ' ' .. util.trim(output), '0 ' .. typst, 'q2 gets the typst that Quarto ships')
