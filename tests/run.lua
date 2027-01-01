@@ -363,10 +363,29 @@ do
 
   equal(summary(selection_of({ html = { ensureFileRegexMatches = { { 'a' } } } })), 'true nil',
     'a document with executed keys q2 accepts goes to q2')
-  equal(summary(selection_of({ revealjs = null, typst = { noErrors = true, shouldError = true } })), 'true nil',
-    'an empty format value and a policy conflict stay in, because q2 gives the same verdict')
-  equal(summary(selection_of({ html = { ensureHtmlElements = { { 'p' } } } })), 'true nil',
-    'a known key that q2 accepts stays in')
+  equal(summary(selection_of({ typst = { noErrors = true, shouldError = true } })), 'true nil',
+    'a policy conflict stays in, because q2 gives the same verdict')
+  equal(summary(selection_of({ html = { fileExists = { outputPath = 'a' } } })), 'true nil',
+    'fileExists is something that q2 can judge')
+  equal(summary(selection_of({ typst = { ensureTypstFileRegexMatches = { { 'a' } } } })), 'true nil',
+    'a Typst pattern is something that q2 can judge')
+  for _, tests in ipairs({
+    { html = null },
+    { revealjs = null, html = { noErrors = true } },
+    { html = { noErrorsOrWarnings = true } },
+    { html = { ensureFileRegexMatches = { {}, { 'a' } } } },
+    { html = { ensureHtmlElements = { { 'p' } } } },
+  }) do
+    equal(summary(selection_of(tests)), 'false nothing that q2 can judge',
+      'a document with nothing to judge goes out: ' .. pandoc.json.encode(tests))
+  end
+  equal(summary(selection_of({ html = null, revealjs = { ensureFileRegexMatches = { { 'a' } } } })), 'true nil',
+    'one format with a pattern is enough')
+  local marked = selection_of({ html = { ensureFileRegexMatches = { { 'a' } } } }, { q2 = 'why' })
+  equal(summary(marked) .. ' ' .. tostring(marked.marked), 'false why true', 'a q2 mark takes the document out')
+  local unjudged = selection_of({ html = { noErrors = true } }, { q2 = 'why' })
+  equal(summary(unjudged) .. ' ' .. tostring(unjudged.marked), 'false nothing that q2 can judge nil',
+    'a mark does not list a document that q2 cannot judge')
   equal(summary(selection_of(nil)), 'false no format keys, so q2 call test skips it',
     'a document without format keys goes out')
   equal(summary(selection_of({ run = { skip = true } })), 'false no format keys, so q2 call test skips it',
@@ -388,11 +407,11 @@ do
   end
   equal(summary(selection_of({ html = { noErrors = true } }, { warnings = 'exhaustive' })),
     'false `warnings: exhaustive` is a rule of this runner only', 'warnings: exhaustive takes the document out')
-  equal(summary(selection_of({ html = { noErrors = true } }, { warnings = 'default' })), 'true nil',
+  equal(summary(selection_of({ html = { fileExists = {} } }, { warnings = 'default' })), 'true nil',
     'warnings: default stays in')
   equal(summary(selection_of({ html = { shouldError = true } }, { errors = 'strict' })),
     'false `errors: strict` is a rule of this runner only', 'errors: strict takes a shouldError document out')
-  equal(summary(selection_of({ html = { noErrors = true } }, { errors = 'strict' })), 'true nil',
+  equal(summary(selection_of({ html = { fileExists = {} } }, { errors = 'strict' })), 'true nil',
     'errors: strict leaves a document without shouldError in, so a project default does not empty the q2 run')
   equal(summary(selection_of({ html = { shouldError = true } }, { errors = 'default' })), 'true nil',
     'errors: default stays in')
@@ -2396,6 +2415,9 @@ do
   util.remove_tree(generated)
 end
 
+-- The render of `q2-selection`, which the comparison with q2 reads again.
+local selection_results
+
 do
   local tests = util.absolute(util.join(FIXTURES, 'q2-selection', '_t'))
   local staged = util.join(tests, '_extensions', 'local', 'present', '_extension.yml')
@@ -2403,7 +2425,8 @@ do
 
   local code, stdout, stderr = run_stage('q2-selection', '--stage')
   equal(code, 0, '--stage exits 0')
-  equal(stdout, util.join(tests, 'included.qmd') .. '\n' .. util.join(tests, 'sub', 'nested.qmd') .. '\n',
+  equal(stdout, util.join(tests, 'included.qmd') .. '\n' .. util.join(tests, 'should-error.qmd') .. '\n'
+    .. util.join(tests, 'sub', 'nested.qmd') .. '\n',
     '--stage writes the absolute path of each selected document, and nothing else')
   check(util.exists(staged), '--stage leaves the extension staged')
   for _, line in ipairs({
@@ -2413,15 +2436,44 @@ do
     'skip excluded-options.qmd: `run.extension-test` does not validate:',
     'skip excluded-prints.qmd: `html.printsMessage` matches the quarto-cli log, and q2 matches its own diagnostics',
     'skip excluded-unknown.qmd: `html.ensureNothing` is a key that q2 call test rejects',
-    '2 of 8 documents go to q2',
+    'skip excluded-check.qmd: nothing that q2 can judge',
+    'skip excluded-empty-q2.qmd: `run.extension-test` does not validate:',
+    'skip excluded-nothing.qmd: nothing that q2 can judge',
+    'skip excluded-nothing-marked.qmd: nothing that q2 can judge',
+    'skip excluded-prints-marked.qmd: `html.printsMessage` matches',
+    'marked marked.qmd: a stale mark, example/q2#1',
+    'marked marked-fails.qmd: q2 cannot do this yet',
+    '3 of 16 documents go to q2',
   }) do
     check(stderr:find(line, 1, true) ~= nil, '--stage reports on standard error: ' .. line, stderr)
   end
   check(stderr:find('_draft', 1, true) == nil, 'a document that discovery ignores is not reported')
 
-  local again_code, again = run_stage('q2-selection', '--stage')
+  local marks = util.join(here .. 'tests/_results', 'q2-marked.txt')
+  os.remove(marks)
+  local again_code, again = run_stage('q2-selection', '--stage --q2-marked ' .. util.shell_quote(marks))
   check(again_code == 0 and again == stdout and not util.exists(util.join(tests, '_extensions', 'local', 'present', 'present')),
-    'a second --stage gives the same list and does not nest the staged copy')
+    'a second --stage with --q2-marked gives the same list and does not nest the staged copy')
+  equal(util.read_file(marks),
+    util.join(tests, 'marked-fails.qmd') .. '\tq2 cannot do this yet\n'
+    .. util.join(tests, 'marked.qmd') .. '\ta stale mark, example/q2#1\n',
+    '--q2-marked writes each marked document and its reason, and nothing else')
+  equal(run_stage('q2-selection', '--q2-marked ' .. util.shell_quote(marks)), 2, '--q2-marked without --stage is refused')
+  equal(run_stage('q2-selection', '--stage --q2-marked'), 2, '--q2-marked without a file is refused')
+
+  selection_results = run_fixture('q2-selection', '--layer render')
+  local rendered = selection_results
+  equal(outcome(rendered, 'marked/html'), 'pass nil', 'the Quarto 1 render of a marked document still runs')
+  equal(outcome(rendered, 'should-error/html'), 'pass nil', 'a shouldError document passes on Quarto 1')
+  equal(outcome(rendered, 'excluded-empty-q2'), 'fail options-invalid', 'an empty q2 mark fails the document')
+
+  local project = run_fixture('q2-project-mark', '--layer render')
+  equal(outcome(project, 'render/plain'), 'fail options-invalid', 'q2 in tests/_quarto.yml fails the document')
+  local project_code, project_out, project_err = run_stage('q2-project-mark', '--stage --q2-marked ' .. util.shell_quote(marks))
+  check(project_code == 0 and project_out == '' and util.read_file(marks) == ''
+    and project_err:find('tests/_quarto.yml', 1, true) ~= nil,
+    'a mark from tests/_quarto.yml lists no document', project_err)
+  run_stage('q2-project-mark', '--unstage')
 
   equal(run_stage('q2-selection', '--unstage'), 0, '--unstage exits 0')
   check(not util.exists(util.join(tests, '_extensions', 'local')), '--unstage removes the staged copy')
@@ -2455,13 +2507,43 @@ do
 end
 
 do
+  -- The second q2 call of the action, with a stand-in for q2 on the PATH.
+  local script = here .. '.github/actions/extension-test-q2/marked.sh'
+  local dir = util.absolute(here .. 'tests/_results/fake-q2')
+  pandoc.system.make_directory(dir, true)
+  util.write_file(util.join(dir, 'q2'), table.concat({
+    '#!/usr/bin/env bash',
+    'case "$3" in',
+    "  *pass*) printf 'Results: \\033[32m1 passed\\033[0m, 0 failed, 0 skipped\\n' ;;",
+    "  *skipped*) printf 'Results: 0 passed, 0 failed, 1 skipped\\n' ;;",
+    "  *) printf 'Results: 0 passed, 1 failed, 0 skipped\\n'; exit 1 ;;",
+    'esac',
+    '',
+  }, '\n'))
+  util.capture('chmod +x ' .. util.shell_quote(util.join(dir, 'q2')))
+  local list = util.join(dir, 'marked.txt')
+  local function marked(text)
+    util.write_file(list, text)
+    return util.capture('PATH=' .. util.shell_quote(dir) .. ':"$PATH" bash ' .. util.shell_quote(script) .. ' ' .. util.shell_quote(list))
+  end
+  local code, output = marked('/t/fails.qmd\tbroken\n/t/pass.qmd\t100% stale\n/t/skipped.qmd\tnot run\n/t/pass-two.qmd\tsecond\n')
+  equal(code, 0, 'a marked document that fails does not fail the step')
+  equal(util.trim(output), '::notice::/t/pass.qmd passes on q2 now. Remove its q2 mark: 100%25 stale\n'
+    .. '::notice::/t/pass-two.qmd passes on q2 now. Remove its q2 mark: second',
+    'only a marked document that q2 ran and passed gives a notice')
+  local empty_code, empty_output = marked('')
+  equal(empty_code .. ' ' .. util.trim(empty_output), '0 ', 'no marked document gives no call and no output')
+  util.remove_tree(dir)
+end
+
+do
   if util.capture('q2 --version') ~= 0 then
     io.stdout:write('skip q2 and the runner agree: q2 is not available\n')
   else
-    for _, fixture in ipairs({ { name = 'q2-selection', count = 2 }, { name = 'q2-fail', count = 3 } }) do
+    for _, fixture in ipairs({ { name = 'q2-selection', count = 3 }, { name = 'q2-fail', count = 3 } }) do
       local name = fixture.name
       local tests = util.absolute(util.join(FIXTURES, name, '_t'))
-      local results = run_fixture(name, '--layer render')
+      local results = name == 'q2-selection' and selection_results or run_fixture(name, '--layer render')
       local stage_code, listed = run_stage(name, '--stage')
       local documents = util.lines(listed)
       check(stage_code == 0 and #documents == fixture.count,

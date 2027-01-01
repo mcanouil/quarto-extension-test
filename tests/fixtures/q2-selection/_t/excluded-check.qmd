@@ -1,0 +1,13 @@
+---
+title: A document with a check only
+format: html
+_quarto:
+  tests:
+    run:
+      extension-test:
+        check: "true"
+    html:
+      noErrors: true
+---
+
+{{< present >}}

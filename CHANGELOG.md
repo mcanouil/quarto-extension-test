@@ -4,7 +4,9 @@
 
 - feat: Test the minimum Quarto version of an extension with the `minimum` channel, which installs the version that `quarto-required` names. (#75)
 - feat: Warn when a workflow uses this repository at a reference that is not the tag of the installed runner. (#75)
+- feat: Mark a test document that fails on q2 with `run.extension-test.q2`, so that it cannot fail the q2 job and gives a notice when it passes. (#76)
 - fix: Raise the minimum Quarto version of the extension to 1.6.39. (#75)
+- fix: Leave a test document that q2 cannot judge, such as one with `noErrors` only, out of the q2 run. (#76)
 
 ## 0.10.0 (2026-12-31)
 

@@ -99,6 +99,7 @@ q2 and quarto-cli do not see these lines as warnings or errors.
 | `warnings` | `default` or `exhaustive` | `default` | With `exhaustive`, each warning in a `noErrors` format must match a `printsMessage` entry at `WARN` that is not negated. A document with `exhaustive` and no `noErrors` format fails with `options-invalid`. |
 | `errors` | `default` or `strict` | `default` | With `strict`, a `shouldError` format passes only when the render exits with an error code and writes no output file. A log line at `ERROR` is not sufficient. Formats without `shouldError` ignore it. |
 | `check` | string | None | A shell command that runs after the assertions of each format pass. See "Check hook". |
+| `q2` | string | None | Why the document fails on q2. See "Known failures on q2". Only a document can set it. |
 
 : The options under `_quarto.tests.run.extension-test`. {.striped .hover tbl-colwidths="[14,14,20,52]"}
 
@@ -145,6 +146,7 @@ quarto pandoc lua tests/_extensions/*/extension-test/run.lua [options]
 | `--json <path>` | `tests/_results/results.json` | Where to write the result JSON. |
 | `--tap <path>` | `-` | Where to write TAP 13. `-` means standard output. |
 | `--stage` | Off | Stage the extension, write the absolute path of each document q2 can test to standard output, and the others with their reasons to standard error, then stop. See "Running on q2". |
+| `--q2-marked <file>` | Off | With `--stage`, write each document with a `q2` mark to the file, as its absolute path, a tab, and the reason. |
 | `--unstage` | Off | Remove the staged extension, and stop. |
 | `--list` | Off | Print the plan and run nothing. |
 | `--quiet` | Off | Leave out the summary on standard error. |
@@ -601,6 +603,8 @@ It leaves a document out of the q2 run in these cases:
 | A format has a `printsMessage` entry. | q2 matches its own diagnostics, and never the quarto-cli log. |
 | The document, or the project default, sets `warnings: exhaustive`. | This rule exists in the runner only. |
 | A format sets `shouldError`, and the document or the project default sets `errors: strict`. | This rule exists in the runner only. |
+| No format has a must-match pattern, `fileExists`, or `shouldError`. | q2 passes such a document also when the extension did not load. |
+| The document sets `run.extension-test.q2`. | It is a known failure. See "Known failures on q2". |
 
 : Why a document does not go to q2. {.striped .hover tbl-colwidths="[50,50]"}
 
@@ -609,6 +613,43 @@ The check hook does not take a document out, because q2 ignores it.
 The runner also leaves out the demo document, every project case, and any document that it cannot read or validate.
 The runner cannot find one difference from the front matter.
 A `shouldError` document that relies on a missing bibliography stays in the q2 run, and fails on q2.
+
+A must-match pattern is a pattern in the first list of `ensureFileRegexMatches` or `ensureTypstFileRegexMatches`.
+
+### Known failures on q2
+
+Set `q2` when a document passes with quarto-cli and fails on q2.
+The value is a reason in words.
+If an issue exists upstream, name it.
+
+```yaml
+_quarto:
+  tests:
+    run:
+      extension-test:
+        q2: "Reveal.js plugins are not loaded, quarto-dev/q2#1614"
+    revealjs:
+      ensureFileRegexMatches:
+        - ["data-plugin-ready"]
+```
+
+The mark changes the q2 run only.
+quarto-cli renders and judges the document as before.
+The q2 job runs each marked document alone, after the other documents.
+A failure there prints nothing and does not fail the job.
+A pass gives a notice that names the document and its reason, so that you can remove the mark.
+
+The second run needs an installed runner that knows the mark.
+With an older runner, the q2 job runs no marked document.
+
+`tests/_quarto.yml` cannot set `q2`, and each document then fails with `options-invalid`.
+An empty value fails in the same way.
+To find the marks of a repository, run `grep -r 'q2:' tests/`.
+
+A `shouldError` document passes on q2 when the render fails for any reason, such as a filter that does not load.
+Next to it, keep a second document that uses the extension correctly, renders, and has a must-match pattern.
+A missing or broken extension then fails on that document.
+A `printsMessage` entry does not help, because a document with one is left out of the q2 run.
 
 A failure on the `nightly` channel is a warning.
 A failure on the `release` channel fails the run, so the issue job reports it.

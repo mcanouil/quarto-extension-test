@@ -1,0 +1,17 @@
+---
+title: A marked document that q2 cannot judge
+format: html
+_quarto:
+  tests:
+    run:
+      extension-test:
+        q2: "not listed"
+    html:
+      noErrors: true
+      printsMessage:
+        level: INFO
+        regex: "never written"
+        negate: true
+---
+
+{{< present >}}

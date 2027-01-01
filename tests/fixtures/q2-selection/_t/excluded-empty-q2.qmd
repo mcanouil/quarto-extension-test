@@ -1,0 +1,14 @@
+---
+title: An empty q2 mark
+format: html
+_quarto:
+  tests:
+    run:
+      extension-test:
+        q2: ""
+    html:
+      ensureFileRegexMatches:
+        - ["here"]
+---
+
+{{< present >}}

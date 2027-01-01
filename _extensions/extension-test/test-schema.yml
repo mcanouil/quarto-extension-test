@@ -42,3 +42,8 @@ options:
     type: string
     pattern: "\\S"
     description: "A shell command that runs after the assertions of each format pass."
+
+  q2:
+    type: string
+    pattern: "\\S"
+    description: "Why the document fails on q2. It leaves the q2 selection, and only a document can set it."

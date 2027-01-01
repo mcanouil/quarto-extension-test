@@ -181,12 +181,33 @@ function M.project_main(dir)
   return util.join(dir, inputs[1]), nil
 end
 
+--- A check of each `q2` mark against the tests project.
+---
+--- The project block costs a `quarto inspect`, so it is read at the first mark
+--- only.
+--- @param tests string tests directory
+--- @return function(settings): string|nil
+local function mark_check(tests)
+  local block, read
+  return function(settings)
+    if settings.q2 == nil then
+      return nil
+    end
+    if not read then
+      block, read = cli.project_tests(tests), true
+    end
+    return frontmatter.q2_problem(settings, block)
+  end
+end
+
 --- Why `q2 call test` cannot judge a document, or nil when it can.
 --- @param options table
 --- @param document table from `M.discover`
 --- @param descriptors table `run.extension-test` descriptors
+--- @param check_mark function from `mark_check`
 --- @return string|nil reason
-local function q2_reason(options, document, descriptors)
+--- @return boolean|nil marked whether the reason is the `q2` mark
+local function q2_reason(options, document, descriptors, check_mark)
   if document.origin == 'demo' then
     return 'the demo document is outside the tests project'
   end
@@ -206,7 +227,12 @@ local function q2_reason(options, document, descriptors)
   if options_err then
     return '`run.extension-test` does not validate: ' .. options_err
   end
-  return vocabulary.q2_selection(spec, settings).reason
+  local mark_err = check_mark(settings)
+  if mark_err then
+    return mark_err
+  end
+  local selection = vocabulary.q2_selection(spec, settings)
+  return selection.reason, selection.marked
 end
 
 --- Decide which discovered documents `q2 call test` can judge.
@@ -216,15 +242,17 @@ end
 --- `run` itself.
 --- @param options table
 --- @param descriptors table `run.extension-test` descriptors
---- @return table[] records {relative, absolute, included, reason}, in discovery order
+--- @return table[] records {relative, absolute, included, marked, reason}, in discovery order
 function M.q2_documents(options, descriptors)
   local records = {}
+  local check_mark = mark_check(options.tests)
   for _, document in ipairs(M.discover(options.root, options.tests)) do
-    local reason = q2_reason(options, document, descriptors)
+    local reason, marked = q2_reason(options, document, descriptors, check_mark)
     records[#records + 1] = {
       relative = document.relative,
       absolute = document.absolute,
       included = reason == nil,
+      marked = marked,
       reason = reason,
     }
   end
@@ -882,6 +910,7 @@ function M.execute(options, documents, descriptors, layer, emit)
   -- behaviour.
   pcall(pandoc.system.make_directory, log_dir, true)
   local context = { tests = options.tests, log_dir = log_dir }
+  local check_mark = mark_check(options.tests)
 
   for _, document in ipairs(documents) do
     local base_id = layer .. '/' .. document.relative:gsub('%.qmd$', '')
@@ -938,6 +967,7 @@ function M.execute(options, documents, descriptors, layer, emit)
         goto continue
       end
       local settings, options_err = frontmatter.options(spec.run, descriptors, stem)
+      options_err = options_err or check_mark(settings)
       if options_err then
         emit_document('fail', 'inspect', 'options-invalid', options_err, run_warnings)
         goto continue
