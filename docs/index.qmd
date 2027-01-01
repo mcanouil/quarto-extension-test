@@ -71,11 +71,11 @@ The report is short when it passes, and names each failing case with its reason 
 
 ::: {layout="[[1,1],[1]]"}
 
-![A passing run: four layers, all ok or skipped](assets/gallery/terminal-html-pass.png){group="terminal" fig-alt="A dark code window titled Terminal. The command runs extension-test on the clean fixture. The summary lists conformance and smoke as ok, unit and render as skip, and ends with PASS: 15 cases, 11 passed, 0 failed. The exit status is 0." width="800" height="250" loading="lazy"}
+![A passing run: four layers, all ok or skipped](assets/gallery/terminal-html-pass.png){group="terminal" fig-alt="A dark code window titled Terminal. The command runs extension-test on the clean fixture. The summary lists conformance and smoke as ok, unit and render as skip, and ends with PASS: 17 cases, 12 passed, 0 failed. The exit status is 0." width="800" height="250" loading="lazy"}
 
-![A failing run: the failing case and its reason](assets/gallery/terminal-html-fail.png){group="terminal" fig-alt="A dark code window titled Terminal. The command runs extension-test on the bad-pattern fixture. The summary shows conformance as FAIL, names the failing case, gives its reason that options.code.pattern does not compile, and ends with FAIL: 13 cases, 7 passed, 1 failed. The exit status is 1." width="800" height="311" loading="lazy"}
+![A failing run: each failing case and its reason](assets/gallery/terminal-html-fail.png){group="terminal" fig-alt="A dark code window titled Terminal. The command runs extension-test on the bad-pattern fixture. The summary shows conformance as FAIL, and names two failing cases with their reasons: options.code.pattern does not compile, and no test document sets options.code. It ends with FAIL: 15 cases, 7 passed, 2 failed. The exit status is 1." width="800" height="372" loading="lazy"}
 
-![The TAP of the failing run](assets/gallery/terminal-html-tap.png){group="terminal" fig-alt="A dark code window titled Standard output. It lists the 13 TAP lines of the failing run. Line 4 reads not ok, followed by a block with the stage conformance, the reason pattern-uncompilable and the message. The skipped cases end with a SKIP note and its reason." width="800" height="511" loading="lazy"}
+![The TAP of the failing run](assets/gallery/terminal-html-tap.png){group="terminal" fig-alt="A dark code window titled Standard output. It lists the 15 TAP lines of the failing run. Lines 4 and 10 read not ok, each followed by a block with the stage conformance, the reason and the message. The reasons are pattern-uncompilable and not-covered. The skipped cases end with a SKIP note and its reason." width="800" height="684" loading="lazy"}
 
 :::
 
