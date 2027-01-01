@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix: Render Typst documents in the q2 job. Each one failed before, because q2 found no typst. (#81)
+
 ## 0.11.0 (2027-01-01)
 
 - feat: Test the minimum Quarto version of an extension with the `minimum` channel, which installs the version that `quarto-required` names. (#75)

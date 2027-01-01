@@ -101,6 +101,19 @@ runs:
         printf '%s\n' "${pandoc_dir}/bin" >> "${GITHUB_PATH}"
         "${pandoc_dir}/bin/pandoc" --version | head -1
 
+    # q2 finds typst through QUARTO_TYPST or on PATH, and Quarto does not put
+    # its own typst on PATH.
+    - name: Set up typst for q2
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        typst="$(bash "${ACTION_PATH}/typst-path.sh")"
+        if [[ -n "${typst}" ]]; then
+          printf 'QUARTO_TYPST=%s\n' "${typst}" >> "${GITHUB_ENV}"
+        fi
+
     # The runner writes only the absolute paths of the selected documents to
     # standard output, one for each line, and everything else to standard error.
     # The marked documents go to a file of their own. An installed runner can be
