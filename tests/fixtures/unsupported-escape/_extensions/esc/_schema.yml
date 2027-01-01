@@ -3,4 +3,4 @@ $schema: https://m.canouil.dev/quarto-wizard/assets/schema/v2/extension-schema.j
 options:
   code:
     type: string
-    pattern: '^\b$'
+    pattern: '^\B$'

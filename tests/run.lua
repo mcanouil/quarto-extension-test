@@ -1584,7 +1584,7 @@ do
   -- The escape itself, not the wording around it. The reason is shared with
   -- every other pattern that does not compile, and the prose belongs to the
   -- vendored validator, which is free to reword it.
-  check(escape_case ~= nil and escape_case.failure.message:find('\\b', 1, true) ~= nil,
+  check(escape_case ~= nil and escape_case.failure.message:find('\\B', 1, true) ~= nil,
     'the escape failure names the escape', escape_case and escape_case.failure.message)
 
   local alternation = run_fixture('anchored-alternation', '--layer conformance')
