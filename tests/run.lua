@@ -105,6 +105,14 @@ local function run_fixture(name, extra, env)
   return parsed, output
 end
 
+--- Write a script that stands in for a program.
+--- @param path string
+--- @param text string
+local function write_executable(path, text)
+  util.write_file(path, text)
+  util.capture('chmod +x ' .. util.shell_quote(path))
+end
+
 --- Run the runner with `--stage` or `--unstage` against a fixture.
 ---
 --- The two streams are read from separate files, because `--stage` keeps its
@@ -2519,7 +2527,7 @@ do
   local script = here .. '.github/actions/extension-test-q2/marked.sh'
   local dir = util.absolute(here .. 'tests/_results/fake-q2')
   pandoc.system.make_directory(dir, true)
-  util.write_file(util.join(dir, 'q2'), table.concat({
+  write_executable(util.join(dir, 'q2'), table.concat({
     '#!/usr/bin/env bash',
     'case "$3" in',
     "  *pass*) printf 'Results: \\033[32m1 passed\\033[0m, 0 failed, 0 skipped\\n' ;;",
@@ -2528,7 +2536,6 @@ do
     'esac',
     '',
   }, '\n'))
-  util.capture('chmod +x ' .. util.shell_quote(util.join(dir, 'q2')))
   local list = util.join(dir, 'marked.txt')
   local function marked(text)
     util.write_file(list, text)
@@ -2548,13 +2555,10 @@ do
   -- The typst that the q2 action gives to q2, with a stand-in for Quarto on the PATH.
   local script = here .. '.github/actions/extension-test-q2/typst-path.sh'
   local dir = util.absolute(here .. 'tests/_results/fake-quarto')
-  local tools = util.join(dir, 'tools', 'x86_64')
-  local typst = util.join(tools, 'typst')
+  local typst = util.join(dir, 'tools', 'x86_64', 'typst')
   util.remove_tree(dir)
-  pandoc.system.make_directory(tools, true)
-  util.write_file(util.join(dir, 'quarto'),
+  write_executable(util.join(dir, 'quarto'),
     '#!/usr/bin/env bash\nprintf "%s\\n" ' .. util.shell_quote(dir) .. ' /the/share/path\n')
-  util.capture('chmod +x ' .. util.shell_quote(util.join(dir, 'quarto')))
   local function typst_path(variable)
     return util.capture('QUARTO_TYPST=' .. util.shell_quote(variable) .. ' PATH=' .. util.shell_quote(dir)
       .. ':"$PATH" bash ' .. util.shell_quote(script))
@@ -2562,8 +2566,7 @@ do
   local missing_code, missing_output = typst_path('')
   check(missing_code ~= 0 and missing_output:find('Error: Quarto has no typst at ' .. typst, 1, true) ~= nil,
     'a Quarto without typst fails and names the file', missing_output)
-  util.write_file(typst, '#!/usr/bin/env bash\n')
-  util.capture('chmod +x ' .. util.shell_quote(typst))
+  write_executable(typst, '#!/usr/bin/env bash\n')
   local code, output = typst_path('')
   equal(code .. ' ' .. util.trim(output), '0 ' .. typst, 'q2 gets the typst that Quarto ships')
   local set_code, set_output = typst_path('/my/typst')
@@ -3336,8 +3339,7 @@ do
 
   -- A Quarto that fails every command stands for one with no `quarto call axe`.
   local stub = here .. 'tests/_results/stub/quarto'
-  util.write_file(stub, '#!/bin/sh\nexit 1\n')
-  util.capture('chmod +x ' .. util.shell_quote(stub))
+  write_executable(stub, '#!/bin/sh\nexit 1\n')
   code, out = helper('axe_clean', 'PATH="$PWD/tests/_results/stub:$PATH" EXTENSION_TEST_OUTPUT=' .. text_path .. ' ')
   check(out:find('Bail out! this Quarto has no "quarto call axe"', 1, true) ~= nil and code == 1,
     'axe_clean bails out on a Quarto with no axe', out)
