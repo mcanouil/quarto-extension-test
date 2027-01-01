@@ -869,8 +869,8 @@ end
 --- Read `_extension.yml` and `_schema.yml` with the YAML reader of Pandoc.
 ---
 --- The schema reader of this framework reads a subset of YAML, and accepts
---- input that a strict YAML 1.2 reader refuses, such as a duplicate key, a
---- tab in the indentation, or a key indented less than its siblings.
+--- input that a strict YAML 1.2 reader refuses, such as a plain value that
+--- starts with a backtick, `@` or `%`, or that holds a second `: `.
 --- Leading blank lines and a leading `---` line are removed first, because
 --- Pandoc reads a `---` line followed by a blank line as a rule, not as the
 --- start of a metadata block.
