@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.1 (2027-01-01)
+
 - fix: Render Typst documents in the q2 job. Each one failed before, because q2 found no typst. (#81)
 
 ## 0.11.0 (2027-01-01)
