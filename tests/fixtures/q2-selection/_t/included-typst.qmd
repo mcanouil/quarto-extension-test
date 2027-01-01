@@ -1,0 +1,13 @@
+---
+title: A Typst document that q2 can judge
+format:
+  typst:
+    keep-typ: true
+_quarto:
+  tests:
+    typst:
+      ensureTypstFileRegexMatches:
+        - ["here"]
+---
+
+{{< present >}}

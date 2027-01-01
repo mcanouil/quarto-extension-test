@@ -2432,7 +2432,8 @@ do
 
   local code, stdout, stderr = run_stage('q2-selection', '--stage')
   equal(code, 0, '--stage exits 0')
-  equal(stdout, util.join(tests, 'included.qmd') .. '\n' .. util.join(tests, 'should-error.qmd') .. '\n'
+  equal(stdout, util.join(tests, 'included-typst.qmd') .. '\n' .. util.join(tests, 'included.qmd') .. '\n'
+    .. util.join(tests, 'should-error.qmd') .. '\n'
     .. util.join(tests, 'sub', 'nested.qmd') .. '\n',
     '--stage writes the absolute path of each selected document, and nothing else')
   check(util.exists(staged), '--stage leaves the extension staged')
@@ -2450,7 +2451,7 @@ do
     'skip excluded-prints-marked.qmd: `html.printsMessage` matches',
     'marked marked.qmd: a stale mark, example/q2#1',
     'marked marked-fails.qmd: q2 cannot do this yet',
-    '3 of 16 documents go to q2',
+    '4 of 17 documents go to q2',
   }) do
     check(stderr:find(line, 1, true) ~= nil, '--stage reports on standard error: ' .. line, stderr)
   end
@@ -2544,10 +2545,37 @@ do
 end
 
 do
+  -- The typst that the q2 action gives to q2, with a stand-in for Quarto on the PATH.
+  local script = here .. '.github/actions/extension-test-q2/typst-path.sh'
+  local dir = util.absolute(here .. 'tests/_results/fake-quarto')
+  local tools = util.join(dir, 'tools', 'x86_64')
+  local typst = util.join(tools, 'typst')
+  util.remove_tree(dir)
+  pandoc.system.make_directory(tools, true)
+  util.write_file(util.join(dir, 'quarto'),
+    '#!/usr/bin/env bash\nprintf "%s\\n" ' .. util.shell_quote(dir) .. ' /the/share/path\n')
+  util.capture('chmod +x ' .. util.shell_quote(util.join(dir, 'quarto')))
+  local function typst_path(variable)
+    return util.capture('QUARTO_TYPST=' .. util.shell_quote(variable) .. ' PATH=' .. util.shell_quote(dir)
+      .. ':"$PATH" bash ' .. util.shell_quote(script))
+  end
+  local missing_code, missing_output = typst_path('')
+  check(missing_code ~= 0 and missing_output:find('Error: Quarto has no typst at ' .. typst, 1, true) ~= nil,
+    'a Quarto without typst fails and names the file', missing_output)
+  util.write_file(typst, '#!/usr/bin/env bash\n')
+  util.capture('chmod +x ' .. util.shell_quote(typst))
+  local code, output = typst_path('')
+  equal(code .. ' ' .. util.trim(output), '0 ' .. typst, 'q2 gets the typst that Quarto ships')
+  local set_code, set_output = typst_path('/my/typst')
+  equal(set_code .. ' ' .. util.trim(set_output), '0 /my/typst', 'a QUARTO_TYPST that is already set stays')
+  util.remove_tree(dir)
+end
+
+do
   if util.capture('q2 --version') ~= 0 then
     io.stdout:write('skip q2 and the runner agree: q2 is not available\n')
   else
-    for _, fixture in ipairs({ { name = 'q2-selection', count = 3 }, { name = 'q2-fail', count = 3 } }) do
+    for _, fixture in ipairs({ { name = 'q2-selection', count = 4 }, { name = 'q2-fail', count = 3 } }) do
       local name = fixture.name
       local tests = util.absolute(util.join(FIXTURES, name, '_t'))
       local results = name == 'q2-selection' and selection_results or run_fixture(name, '--layer render')
