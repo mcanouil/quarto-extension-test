@@ -24,11 +24,11 @@ Standard error holds the summary, and standard output holds the TAP.
 ```{.bash filename="Terminal"}
 $ quarto pandoc lua _extensions/extension-test/run.lua \
     --root tests/fixtures/clean --tests tests/fixtures/clean/_t
-  conformance  ok    7 passed, 0 failed, 2 skipped
+  conformance  ok    8 passed, 0 failed, 3 skipped
   unit         skip  0 passed, 0 failed, 1 skipped
   render       skip  0 passed, 0 failed, 1 skipped
   smoke        ok    4 passed, 0 failed, 0 skipped
-  PASS: 15 cases, 11 passed, 0 failed, 4 skipped, 0 warnings
+  PASS: 17 cases, 12 passed, 0 failed, 5 skipped, 0 warnings
 $ echo $?
 0
 ```
@@ -42,13 +42,15 @@ $ echo $?
 ```{.bash filename="Terminal"}
 $ quarto pandoc lua _extensions/extension-test/run.lua \
     --root tests/fixtures/bad-pattern --tests tests/fixtures/bad-pattern/_t
-  conformance  FAIL  6 passed, 1 failed, 2 skipped
+  conformance  FAIL  6 passed, 2 failed, 3 skipped
   unit         skip  0 passed, 0 failed, 1 skipped
   render       skip  0 passed, 0 failed, 1 skipped
   smoke        ok    1 passed, 0 failed, 1 skipped
   FAIL conformance/pattern/patt/options.code/pattern
        conformance: `options.code.pattern` does not compile: unsupported quantifier applied to a group
-  FAIL: 13 cases, 7 passed, 1 failed, 5 skipped, 0 warnings
+  FAIL conformance/coverage/patt
+       conformance: no test document that asserts something sets `options.code` to a value other than the default
+  FAIL: 15 cases, 7 passed, 2 failed, 6 skipped, 0 warnings
 $ echo $?
 1
 ```
@@ -61,7 +63,7 @@ $ echo $?
 
 ```{.txt filename="Standard output"}
 TAP version 13
-1..13
+1..15
 ok 1 - conformance/manifest/patt
 ok 2 - conformance/path/patt/shortcodes/patt.lua
 ok 3 - conformance/schema/patt
@@ -76,10 +78,17 @@ ok 6 - conformance/vendored/patt # SKIP no-dependency-manifest
 ok 7 - conformance/yaml-strict/patt/_extension.yml
 ok 8 - conformance/yaml-strict/patt/_schema.yml
 ok 9 - conformance/document-options/patt # SKIP no-documents
-ok 10 - unit/discover # SKIP no-unit-tests
-ok 11 - render/discover # SKIP no-test-document
-ok 12 - smoke/patt/options/code # SKIP no-value-derivable
-ok 13 - smoke/generated/patt-options-defaults/html
+not ok 10 - conformance/coverage/patt
+  ---
+  stage: "conformance"
+  reason: "not-covered"
+  message: "no test document that asserts something sets `options.code` to a value other than the default"
+  ...
+ok 11 - conformance/workflow-tag # SKIP no-caller
+ok 12 - unit/discover # SKIP no-unit-tests
+ok 13 - render/discover # SKIP no-test-document
+ok 14 - smoke/patt/options/code # SKIP no-value-derivable
+ok 15 - smoke/generated/patt-options-defaults/html
 ```
 
 :::
