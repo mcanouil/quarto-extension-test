@@ -815,6 +815,8 @@ end
 --- Only some versions of Pandoc refuse a duplicate key, so the check does not
 --- rely on them. It reads block mappings and lists by indentation, and skips
 --- comments and block scalars. A flow mapping is not read.
+--- The schema reader cannot replace it: it stops at the first construct that it
+--- does not support, so it would miss a duplicate key after one.
 --- @param text string
 --- @return string|nil key
 --- @return integer|nil line
